@@ -6,7 +6,6 @@ import { useCurrentLocation, type MapPosition } from '@/components/common/Curren
 import FlyToPoint from '@/components/common/FlyToPoint';
 import CurrentLocationMarker from '@/components/common/CurrentLocationMarker';
 import LeafletMap from '@/components/common/LeafletMap';
-import { useGeo } from '@/lib/geo';
 import type { Application, Resource } from '@/lib/api';
 import { mapTiles } from '@/lib/mapTiles';
 import ApplicationMarker from './ApplicationMarker';
@@ -30,14 +29,13 @@ export default function MapView({ applications = [], resources = [], center, zoo
   // Every map gets the "my location" button; pages may share their own tracker.
   const ownLocation = useCurrentLocation();
   const tracker = location || ownLocation;
-  // Shared geolocation (profile setting) shows the user on every map and moves with them.
-  const shared = useGeo(state => state.position);
-  const me = tracker.fix?.point || shared;
+  // Own fix or shared geolocation (profile setting): the user is on every map and moves with them.
+  const me = tracker.point;
   return <div className="relative isolate h-[420px] w-full overflow-hidden rounded-lg border bg-white sm:h-[560px]">
     <LeafletMap center={center} zoom={zoom} style={{ height: '100%', width: '100%' }} className="map-container">
       <MapResizeHandler />
       <MapCenterController center={center} zoom={zoom} />
-      <FlyToPoint point={tracker.fix?.initial} />
+      <FlyToPoint point={tracker.point} request={tracker.request} />
       <TileLayer {...mapTiles} />
       {resources.map(resource => <ResourceMarker key={resource.id} resource={resource} />)}
       {applications.map(application => <ApplicationMarker key={application.id} application={application} />)}

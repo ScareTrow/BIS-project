@@ -58,7 +58,7 @@ def search_location():
         raise BadRequest('Некорректный город')
     results = lookup('search', q=', '.join(filter(None, [query.strip(), canonical_city(city or current_user.city)])),
         format='jsonv2', countrycodes='kz', limit=5, addressdetails=1, namedetails=1)
-    return jsonify([dict(address=short_address(r), latitude=float(r['lat']),
+    return jsonify([dict(address=search_label(r), latitude=float(r['lat']),
         longitude=float(r['lon'])) for r in results])
 
 
@@ -74,17 +74,69 @@ def reverse_location():
         raise BadRequest(str(error)) from error
     result = lookup('reverse', format='jsonv2', lat=latitude, lon=longitude, zoom=18,
                     addressdetails=1, namedetails=1)
-    return jsonify(address=short_address(result) if result.get('display_name') else '',
-                   latitude=latitude, longitude=longitude)
+    if not result.get('display_name'):
+        return jsonify(address='', latitude=latitude, longitude=longitude)
+    fallback = None
+    if (result.get('address') or {}).get('house_number') and not street_of(result):
+        # The building has no street tag: ask for the nearest street instead.
+        try:
+            fallback = street_of(lookup('reverse', format='jsonv2', lat=latitude, lon=longitude, zoom=17, addressdetails=1))
+        except ServiceUnavailable:
+            fallback = None
+    return jsonify(address=short_address(result, fallback), latitude=latitude, longitude=longitude)
 
 
-def short_address(place):
+STREET_KEYS = ('road', 'pedestrian', 'residential', 'footway', 'path', 'square')
+AREA_KEYS = ('quarter', 'neighbourhood', 'suburb', 'city_district')
+# "улица Толе би" -> "Толе би", "проспект Абая" -> "пр. Абая", "микрорайон Самал-2" -> "мкр Самал-2".
+_PREFIXES = (('улица ', ''), ('көшесі', ''), ('проспект ', 'пр. '), ('даңғылы', ''), ('микрорайон ', 'мкр '),
+             ('бульвар ', 'б-р '), ('переулок ', 'пер. '), ('шоссе ', 'ш. '))
+
+
+def _street_name(value):
+    text = ' '.join(value.split())
+    lowered = text.lower()
+    for prefix, short in _PREFIXES:
+        if lowered.startswith(prefix):
+            return (short + text[len(prefix):]).strip()
+        if lowered.endswith(' ' + prefix.strip()):
+            return text[:-len(prefix.strip())].strip()
+    return text
+
+
+def street_of(place):
+    address = place.get('address') or {}
+    street = next((address[k] for k in STREET_KEYS if address.get(k)), None)
+    return _street_name(street) if street else None
+
+
+def search_label(place):
+    """Search results keep the place name so "КБТУ" is recognisable: "КБТУ — Толе би, 59"."""
+    names = place.get('namedetails') or {}
+    name = names.get('name:ru') or place.get('name') or names.get('name')
+    short = short_address(place)
+    return f'{name} — {short}' if name and name.lower() not in short.lower() else short
+
+
+def short_address(place, fallback_street=None):
+    """Street and house number, as people write it: "Толе би, 59".
+
+    Many Kazakhstan buildings only carry a house number; then the street comes from a
+    street-level lookup (`fallback_street`) or the microdistrict, so the result is never a bare number.
+    """
     address = place.get('address') or {}
     names = place.get('namedetails') or {}
     name = names.get('name:ru') or place.get('name') or names.get('name')
-    street = next((address[k] for k in ('road','pedestrian','residential','footway','path') if address.get(k)), None)
-    parts = []
-    for part in (name, street, address.get('house_number')):
-        if part and part.lower() not in [p.lower() for p in parts]:
-            parts.append(part)
-    return ', '.join(parts) if parts else ', '.join(place['display_name'].split(',')[:2]).strip()
+    number = address.get('house_number')
+    street = street_of(place) or fallback_street
+    area = next((address[k] for k in AREA_KEYS if address.get(k)), None)
+    if street and number:
+        return f'{street}, {number}'
+    if number:
+        return f'{_street_name(area)}, {number}' if area else (f'{name}, {number}' if name and name != number else f'дом {number}')
+    parts = [part for part in (street, name if name != street else None) if part]
+    if parts:
+        return ', '.join(parts)
+    if area:
+        return _street_name(area)
+    return ', '.join(place.get('display_name', '').split(',')[:2]).strip()

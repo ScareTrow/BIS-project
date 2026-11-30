@@ -31,3 +31,16 @@ export function getCityByName(name: string): CityData | undefined {
   return kazakhstanCities.find(city => [city.name, ...(city.aliases || [])].some(value => normalize(value) === normalize(name)));
 }
 
+
+/** City whose centre is closest to the point, if it is within `maxKm` (default 60 km). */
+export function nearestCity(latitude: number, longitude: number, maxKm = 60): CityData | undefined {
+  const rad = Math.PI / 180;
+  let best: { city: CityData; km: number } | undefined;
+  for (const city of kazakhstanCities) {
+    const a = Math.sin((city.lat - latitude) * rad / 2) ** 2
+      + Math.cos(latitude * rad) * Math.cos(city.lat * rad) * Math.sin((city.lng - longitude) * rad / 2) ** 2;
+    const km = 2 * 6371 * Math.asin(Math.sqrt(a));
+    if (!best || km < best.km) best = { city, km };
+  }
+  return best && best.km <= maxKm ? best.city : undefined;
+}

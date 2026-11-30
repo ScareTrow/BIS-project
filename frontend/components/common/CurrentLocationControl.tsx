@@ -1,55 +1,42 @@
 'use client';
 
-import { LocateFixed } from 'lucide-react';
 import { useEffect, useState } from 'react';
-import { Button } from '@/components/ui/Button';
-import { useTranslation } from '@/lib/i18n';
-import { useStore } from '@/lib/store';
+import { useGeo } from '@/lib/geo';
 
 export type MapPosition = [number, number];
 
+/**
+ * "My location" on a map: the first press starts following the device, every press
+ * asks the map to zoom to the current position (see FlyToPoint).
+ */
 export function useCurrentLocation() {
   const [tracking, setTracking] = useState(false);
-  const [fix, setFix] = useState<{ point: MapPosition; initial: MapPosition } | null>(null);
+  const [point, setPoint] = useState<MapPosition | null>(null);
   const [unavailable, setUnavailable] = useState(false);
+  const [request, setRequest] = useState(0);
+  const shared = useGeo(state => state.position);
+
   useEffect(() => {
     if (!tracking) return;
     const api = navigator.geolocation;
-    if (!api) {
-      setUnavailable(true);
-      setTracking(false);
-      return;
-    }
+    if (!api) { setUnavailable(true); setTracking(false); return; }
     let active = true;
     const watch = api.watchPosition(({ coords }) => {
       if (!active) return;
-      const point: MapPosition = [coords.latitude, coords.longitude];
       setUnavailable(false);
-      setFix(previous => ({ point, initial: previous?.initial || point }));
+      setPoint([coords.latitude, coords.longitude]);
     }, () => {
       if (!active) return;
       setUnavailable(true);
       setTracking(false);
-      setFix(null);
-    }, { timeout: 10000, maximumAge: 0, enableHighAccuracy: true });
+    }, { timeout: 15000, maximumAge: 30000, enableHighAccuracy: true });
     return () => { active = false; api.clearWatch(watch); };
   }, [tracking]);
 
-  function toggle() {
+  function locate() {
     setUnavailable(false);
-    setFix(null);
-    setTracking(value => !value);
+    setTracking(true);
+    setRequest(value => value + 1);
   }
-  return { fix, toggle, tracking, unavailable };
-}
-
-export function CurrentLocationControl({ toggle, tracking, unavailable }: ReturnType<typeof useCurrentLocation>) {
-  const t = useTranslation(useStore(state => state.language));
-  return <div className="space-y-2">
-    <Button size="sm" variant="secondary" onClick={toggle} aria-pressed={tracking}>
-      <LocateFixed className="h-4 w-4" aria-hidden="true" />
-      {t(tracking ? 'location.hideSelf' : 'location.showSelf')}
-    </Button>
-    {unavailable && <p role="status" className="text-sm text-gray-600">{t('location.unavailable')}</p>}
-  </div>;
+  return { point: point || shared, request, locate, unavailable };
 }

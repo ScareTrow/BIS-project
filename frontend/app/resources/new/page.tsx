@@ -68,7 +68,7 @@ export default function NewResourcePage() {
         options={ALL_CATEGORIES.map(value => ({ value, label: CATEGORY_META[value].label }))} />
       <Textarea id="resource-description" label="Описание (необязательно)" rows={4} maxLength={1000}
         value={description} onChange={event => setDescription(event.target.value)} />
-      <AddressPicker title="Где забрать" value={location} onChange={setLocation} allowCurrentLocation />
+      <AddressPicker title="Где забрать" value={location} onChange={setLocation} />
       <label className="form-field">Фото (необязательно, до 3)
         <input className="form-file" type="file" multiple accept="image/jpeg,image/png,.jpg,.jpeg,.jfif,.png"
           onChange={event => setPhotos(Array.from(event.target.files || []))} />

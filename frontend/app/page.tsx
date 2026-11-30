@@ -11,12 +11,13 @@ import { PageContainer } from '@/components/ui/PageContainer';
 import { Select } from '@/components/ui/Select';
 import { apiClient, Application, ApplicationCategory, Resource } from '@/lib/api';
 import { ALL_CATEGORIES, CATEGORY_META, CITIES } from '@/lib/categories';
-import { getCityByName } from '@/lib/kazakhstanCities';
+import { getCityByName, nearestCity } from '@/lib/kazakhstanCities';
+import { useGeo } from '@/lib/geo';
 import { useStore } from '@/lib/store';
 import { AlertCircle, HandHeart, List, Map as MapIcon, PackageOpen } from 'lucide-react';
 import Link from 'next/link';
 import { useRouter, useSearchParams } from 'next/navigation';
-import { Suspense, useEffect, useMemo, useState } from 'react';
+import { Suspense, useEffect, useMemo, useRef, useState } from 'react';
 
 type Tab = 'requests' | 'resources';
 type View = 'map' | 'list';
@@ -43,10 +44,16 @@ function Home() {
   const [focus, setFocus] = useState<[number, number] | null>(null);
   const location = useCurrentLocation();
 
-  // Start from the user's own city once the session is known; any city can be chosen afterwards.
+  // Open on a whole city: the profile city, else the city the user is in (shared geolocation).
+  // Any city can be chosen afterwards and is then kept.
+  const chosen = useRef(false);
+  const here = useGeo(state => state.position);
   useEffect(() => {
-    if (!authLoading && user?.city && CITIES.includes(user.city)) setCity(user.city);
-  }, [authLoading, user?.city]);
+    if (authLoading || chosen.current) return;
+    if (user?.city && CITIES.includes(user.city)) { setCity(user.city); return; }
+    const nearby = here && nearestCity(here[0], here[1]);
+    if (nearby && CITIES.includes(nearby.name)) setCity(nearby.name);
+  }, [authLoading, user?.city, here]);
 
   useEffect(() => {
     if (params.get('sos') === '1' && user?.is_authenticated) {
@@ -122,7 +129,7 @@ function Home() {
       </div>
 
       <div className="grid gap-3 sm:grid-cols-2 lg:max-w-xl">
-        <Select label="Город" value={city} onChange={value => { setFocus(null); setCity(value); }}
+        <Select label="Город" value={city} onChange={value => { chosen.current = true; setFocus(null); setCity(value); }}
           options={[{ value: 'all', label: 'Все города' }, ...CITIES.map(name => ({ value: name, label: name }))]} />
         <Select label="Категория" value={category} onChange={setCategory}
           options={[{ value: 'all' as const, label: 'Все категории' }, ...ALL_CATEGORIES.map(value => ({ value, label: CATEGORY_META[value].label }))]} />
@@ -139,7 +146,7 @@ function Home() {
       {loading && <p role="status" className="text-gray-600">Загрузка…</p>}
       {!loading && !error && count === 0 && <p className="text-gray-600">
         {tab === 'requests' ? 'Открытых заявок по этим фильтрам нет.' : 'Ресурсов по этим фильтрам нет.'}
-        {city !== 'all' && <> <button type="button" className="text-primary underline" onClick={() => setCity('all')}>Показать все города</button></>}
+        {city !== 'all' && <> <button type="button" className="text-primary underline" onClick={() => { chosen.current = true; setCity('all'); }}>Показать все города</button></>}
       </p>}
 
       {view === 'map'

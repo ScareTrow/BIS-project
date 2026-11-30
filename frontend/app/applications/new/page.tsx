@@ -71,7 +71,7 @@ export default function NewApplicationPage() {
         hint={category === 'delivery' ? 'Укажите, что, откуда и куда доставить. Точка на карте — место назначения.' : 'Опишите, чем помочь. Детали можно уточнить с помощником.'}
         error={errors.description} onChange={event => setDescription(event.target.value)} />
       <AddressPicker title={category === 'delivery' ? 'Куда доставить' : 'Где нужна помощь'} value={location}
-        onChange={point => { setLocation(point); setErrors(current => ({ ...current, location: undefined })); }} allowCurrentLocation />
+        onChange={point => { setLocation(point); setErrors(current => ({ ...current, location: undefined })); }} autoLocate />
       <p className="text-sm text-gray-600">Выбранная точка будет видна всем на карте. Не указывайте номер квартиры — его можно сообщить помощнику лично.</p>
       {errors.location && <p role="alert" className="text-danger-dark">{errors.location}</p>}
       <label className="form-field">Фото (1–3, JPEG или PNG до 10 МБ)

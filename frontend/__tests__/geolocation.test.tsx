@@ -76,3 +76,22 @@ test('turned off on this device: nothing is tracked', () => {
   render(<GeoTracker />);
   expect(geo.watchPosition).not.toHaveBeenCalled();
 });
+
+jest.mock('next/dynamic', () => () => function MapStub({ center }: { center: [number, number] }) {
+  return <div data-testid="map">{center.join(',')}</div>;
+});
+
+test('a new request starts at the current location with its short address', async () => {
+  mockGeolocation('allow');
+  useStore.setState({ user: { ...base, city: 'Алматы' } });
+  jest.spyOn(apiClient, 'reverseLocation').mockResolvedValue({ latitude: 43.2, longitude: 76.9, address: 'Толе би, 59' });
+  const { default: AddressPicker } = await import('@/components/common/AddressPicker');
+  function Form() {
+    const [value, setValue] = (require('react') as typeof import('react')).useState<import('@/lib/api').LocationPoint | null>(null);
+    return <AddressPicker title="Где нужна помощь" value={value} onChange={setValue} autoLocate />;
+  }
+  render(<Form />);
+  expect(await screen.findByText(/Толе би, 59/)).toBeInTheDocument();
+  expect(screen.getByTestId('map')).toHaveTextContent('43.2,76.9');
+  expect(screen.queryByRole('button', { name: 'Моё местоположение' })).not.toBeInTheDocument();
+});
