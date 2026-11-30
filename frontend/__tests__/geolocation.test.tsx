@@ -91,7 +91,8 @@ test('a new request starts at the current location with its short address', asyn
     return <AddressPicker title="Где нужна помощь" value={value} onChange={setValue} autoLocate />;
   }
   render(<Form />);
-  expect(await screen.findByText(/Толе би, 59/)).toBeInTheDocument();
+  expect(await screen.findByDisplayValue('Толе би, 59')).toBeInTheDocument();
+  expect(screen.queryByText(/Выбрано/)).not.toBeInTheDocument();
   expect(screen.getByTestId('map')).toHaveTextContent('43.2,76.9');
   expect(screen.queryByRole('button', { name: 'Моё местоположение' })).not.toBeInTheDocument();
 });

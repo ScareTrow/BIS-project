@@ -43,6 +43,12 @@ export default function AddressPicker({ title, city = '', value, onChange, autoL
     }).catch(() => { /* The selected point is usable without an address. */ });
   }
   const [focus, setFocus] = useState(0);
+  // The chosen address is shown in the input itself (map click, current location or search result).
+  const chosenAddress = value?.address;
+  const hasPoint = value !== null;
+  useEffect(() => {
+    if (hasPoint) setQuery(chosenAddress || '');
+  }, [hasPoint, chosenAddress]);
   // Pre-fill once with the current location; the user can still pick another point on the map.
   const asked = useRef(false);
   useEffect(() => {
@@ -78,7 +84,7 @@ export default function AddressPicker({ title, city = '', value, onChange, autoL
     <label htmlFor={id} className="form-field">{t('location.searchLabel')}</label>
     <div className="flex flex-col gap-2 sm:flex-row">
       <input id={id} className="form-input" value={query} maxLength={200}
-        placeholder={region ? `${t('location.searchPlaceholder')} · ${region}` : t('location.searchPlaceholder')}
+        placeholder={value ? t('location.selectedPoint') : region ? `${t('location.searchPlaceholder')} · ${region}` : t('location.searchPlaceholder')}
         onChange={event => { lookupVersion.current++; setQuery(event.target.value); setResults([]); onChange(null); }}
         onKeyDown={event => { if (event.key === 'Enter') { event.preventDefault(); search(); } }} />
       <button type="button" className="btn btn-outline shrink-0" disabled={busy} onClick={search}>
@@ -94,7 +100,6 @@ export default function AddressPicker({ title, city = '', value, onChange, autoL
       </li>)}
     </ul>}
     {message && <p role="status" className="text-sm text-gray-600">{message}</p>}
-    {value && <p className="rounded-lg bg-blue-50 px-3 py-2 text-sm text-blue-900">{t('location.selected', { address: value.address || t('location.selectedPoint') })}</p>}
     <LocationMap selected={value !== null}
       center={value ? [value.latitude, value.longitude] : userCenter || (cityPoint ? [cityPoint.lat, cityPoint.lng] : [43.222, 76.8512])}
       userPosition={userPosition}
