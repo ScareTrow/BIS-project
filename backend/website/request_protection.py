@@ -7,11 +7,10 @@ from flask import jsonify, request
 
 def register_request_protection(app, allowed_origins):
     limits = {
-        'auth.login': 20,
         'auth.api_login': 20,
-        'auth.sign_up': 8,
+        'api.create_application': 20,
         'auth.api_signup': 8,
-        'views.respond_to_application': 30,
+        'api.respond': 30,
     }
     lock = Lock()
     counts = {}

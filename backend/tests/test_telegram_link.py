@@ -6,7 +6,7 @@ from unittest.mock import AsyncMock
 import pytest
 
 from backend.website import db
-from backend.website.models import User, TelegramLinkToken, VolunteerPreference
+from backend.website.models import User, TelegramLinkToken
 from backend.website.telegram_link import consume_link
 from backend.telegram_bot.handlers.start import cmd_start
 
@@ -74,8 +74,8 @@ def test_cannot_take_telegram_from_another_user(app, link_client, test_user, adm
 
 
 def test_raw_id_cannot_bypass_telegram_confirmation(app, link_client, test_user):
-    assert link_client.post('/api/profile/edit', data={'telegram_id': '123456'}).status_code == 400
-    assert link_client.post('/api/link-telegram', json={'telegram_id': '123456'}).status_code == 200
+    assert link_client.post('/api/profile', data={'telegram_id': '123456'}).status_code == 200
+    assert link_client.post('/api/link-telegram', json={'telegram_id': '123456'}).status_code == 404
     with app.app_context():
         assert db.session.get(User, test_user.id).telegram_id is None
 
@@ -99,16 +99,3 @@ async def test_group_start_cannot_bind(app, link_client, test_user):
     with app.app_context():
         await cmd_start(message)
         assert db.session.get(User, test_user.id).telegram_id is None
-
-
-def test_matching_ignores_retired_availability_flag(app, link_client, test_user, test_application):
-    from backend.website.community import matching_users
-    with app.app_context():
-        application = db.session.get(type(test_application), test_application.id)
-        application.city = 'Almaty'
-        user = User(email='matching@example.com', password='hash', first_name='Helper', city='Almaty')
-        db.session.add(user)
-        db.session.flush()
-        db.session.add(VolunteerPreference(user_id=user.id, is_available=False))
-        db.session.commit()
-        assert user.id in {u.id for u in matching_users(application)}

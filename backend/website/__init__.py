@@ -24,7 +24,6 @@ def create_app(test_config=None):
     production = os.getenv('ASAR_ENV') == 'production'
     app.config.update(
         AUTO_CREATE_DATABASE=os.getenv('AUTO_CREATE_DATABASE', str(not production)).lower() == 'true',
-        FEATURE_TRIAGE=os.getenv('NEXT_PUBLIC_FEATURE_TRIAGE', '').lower() == 'true',
         SESSION_COOKIE_SECURE=production,
         SESSION_COOKIE_HTTPONLY=True,
         SESSION_COOKIE_SAMESITE='Lax',
@@ -36,7 +35,14 @@ def create_app(test_config=None):
         WEB_APP_URL=os.getenv('WEB_APP_URL', 'http://localhost:3000'),
         GEOCODER_URL=os.getenv('GEOCODER_URL', 'https://nominatim.openstreetmap.org'),
     )
-    app.config['SECRET_KEY'] = os.getenv("SECRET_KEY", "default_secret")
+    # No shared fallback: a known default key lets anyone forge session cookies.
+    app.config['SECRET_KEY'] = os.getenv('SECRET_KEY') or (test_config or {}).get('SECRET_KEY')
+    if not app.config['SECRET_KEY']:
+        if production:
+            raise ValueError('Set SECRET_KEY (at least 32 characters) for production.')
+        import secrets
+        app.config['SECRET_KEY'] = secrets.token_hex(32)
+        print('SECRET_KEY is not set: using a random key, sessions reset on restart.')
     if production:
         if len(app.config['SECRET_KEY']) < 32:
             raise ValueError('Production SECRET_KEY must contain at least 32 characters.')
@@ -86,21 +92,15 @@ def create_app(test_config=None):
 
     db.init_app(app)
     migrate.init_app(app, db, directory=os.path.join(backend_dir, 'migrations'))
-    from .application_refs import register_application_references
-    register_application_references(app)
 
-    from .views import views
     from .auth import auth
-
-    app.register_blueprint(views, url_prefix='/')
-    app.register_blueprint(auth, url_prefix='/')
+    from .api import api
+    from .resources import resources
+    from .admin import admin
     from .telegram_link import telegram_link
-    app.register_blueprint(telegram_link)
     from .geocoding import locations
-    app.register_blueprint(locations)
-    from .community import community, register_commands
-    app.register_blueprint(community)
-    register_commands(app)
+    for blueprint in (auth, api, resources, admin, telegram_link, locations):
+        app.register_blueprint(blueprint)
     from .deployment import register_deployment
     register_deployment(app)
 
@@ -110,7 +110,6 @@ def create_app(test_config=None):
         create_database(app)
 
     login_manager = LoginManager()
-    login_manager.login_view = 'auth.login'
     login_msg = 'Пожалуйста, войдите в систему для доступа'
     login_manager.login_message = login_msg
     login_manager.login_message_category = 'info'
@@ -120,8 +119,7 @@ def create_app(test_config=None):
     def unauthorized():
         if request.path.startswith('/api/'):
             return jsonify({'error': 'Authentication required'}), 401
-        from flask import redirect, url_for
-        return redirect(url_for('auth.login', next=request.url))
+        return jsonify({'error': 'Authentication required'}), 401
 
     @login_manager.user_loader
     def load_user(user_id):
@@ -142,207 +140,19 @@ def create_app(test_config=None):
             return jsonify(error=error.description), error.code
         return error
     
-    @app.template_filter('from_json')
-    def from_json_filter(value):
-        import json
-        if value:
-            try:
-                return json.loads(value)
-            except (json.JSONDecodeError, TypeError, ValueError) as e:
-                return {}
-        return {}
-    
-    @app.cli.command('check-expired-applications')
-    def check_expired_applications():
-        from .models import Application, ApplicationResponse, ResponseStatus
-        from datetime import datetime, timezone
-        
-        with app.app_context():
-            expired_apps = Application.query.filter(
-                Application.expires_at <= datetime.now(timezone.utc),
-                Application.is_resolved == False,
-                Application.is_false_call == False
-            ).all()
-            
-            for app in expired_apps:
-                accepted_responses = ApplicationResponse.query.filter_by(
-                    application_id=app.id,
-                    status=ResponseStatus.ACCEPTED
-                ).all()
-                
-                unrated_helpers = []
-                for response in accepted_responses:
-                    from .models import Rating
-                    existing_rating = Rating.query.filter_by(
-                        rater_id=app.user_id,
-                        rated_id=response.responder_id,
-                        application_id=app.id
-                    ).first()
-                    if not existing_rating:
-                        unrated_helpers.append(response.responder_id)
-                
-                if unrated_helpers:
-                    from .views import create_notification
-                    create_notification(
-                        user_id=app.user_id,
-                        title='Оцените волонтеров',
-                        message=f'Срок заявки #{app.id} истек. Пожалуйста, оцените волонтеров, которые помогли, или отметьте, если помощь не была оказана.',
-                        notification_type='rate_volunteers_expired',
-                        related_application_id=app.id,
-                        send_telegram=True
-                    )
-                    db.session.commit()
-
     return app
 
 
 def create_database(app):
+    """Local convenience: create missing tables. Deployments use migrations."""
     with app.app_context():
-        try:
-            from sqlalchemy import inspect, text
-            inspector = inspect(db.engine)
-            existing_tables = inspector.get_table_names()
-            
-            if not existing_tables:
-                db.create_all()
-                print("Database tables created")
+        from sqlalchemy import inspect
+        existing = set(inspect(db.engine).get_table_names())
+        if 'alembic_version' in existing:
+            return
+        if 'application' in existing:
+            columns = {c['name'] for c in inspect(db.engine).get_columns('application')}
+            if 'is_resolved' in columns:
+                print('Old ASAR schema detected: run  flask --app main:app db upgrade')
                 return
-
-            if 'application' in existing_tables:
-                columns = {c['name'] for c in inspector.get_columns('application')}
-                if 'priority_source' not in columns:
-                    print('Existing database requires: flask --app main:app db upgrade')
-                    return
-            if 'volunteer_preferences' in existing_tables:
-                columns = {c['name'] for c in inspector.get_columns('volunteer_preferences')}
-                if not {'latitude', 'longitude'}.issubset(columns):
-                    print('Existing database requires: flask --app main:app db upgrade')
-                    return
-            
-            db.create_all()
-            
-            required_columns = {
-                'user': ['is_super_admin', 'is_blocked', 'blocked_until', 'blocked_reason', 'avatar', 'city', 'city_hidden', 'social_links'],
-                'application': ['is_resolved', 'is_false_call', 'resolved_at', 'priority', 'city', 'region'],
-                'name_change_history': []
-            }
-            
-            for table_name, columns in required_columns.items():
-                if table_name not in existing_tables:
-                    continue
-                    
-                existing_columns = [col['name'] for col in inspector.get_columns(table_name)]
-                
-                for col_name in columns:
-                    if col_name not in existing_columns:
-                        try:
-                            if col_name == 'is_super_admin':
-                                db.session.execute(text(f'ALTER TABLE "user" ADD COLUMN IF NOT EXISTS {col_name} BOOLEAN NOT NULL DEFAULT FALSE'))
-                            elif col_name == 'is_blocked':
-                                db.session.execute(text(f'ALTER TABLE "user" ADD COLUMN IF NOT EXISTS {col_name} BOOLEAN NOT NULL DEFAULT FALSE'))
-                            elif col_name == 'blocked_until':
-                                db.session.execute(text(f'ALTER TABLE "user" ADD COLUMN IF NOT EXISTS {col_name} TIMESTAMP WITH TIME ZONE'))
-                            elif col_name == 'blocked_reason':
-                                db.session.execute(text(f'ALTER TABLE "user" ADD COLUMN IF NOT EXISTS {col_name} VARCHAR(500)'))
-                            elif col_name == 'avatar':
-                                db.session.execute(text(f'ALTER TABLE "user" ADD COLUMN IF NOT EXISTS {col_name} VARCHAR(500)'))
-                            elif col_name == 'city':
-                                db.session.execute(text(f'ALTER TABLE "user" ADD COLUMN IF NOT EXISTS {col_name} VARCHAR(150)'))
-                            elif col_name == 'city_hidden':
-                                db.session.execute(text(f'ALTER TABLE "user" ADD COLUMN IF NOT EXISTS {col_name} BOOLEAN NOT NULL DEFAULT FALSE'))
-                            elif col_name == 'social_links':
-                                db.session.execute(text(f'ALTER TABLE "user" ADD COLUMN IF NOT EXISTS {col_name} TEXT'))
-                            elif col_name == 'is_resolved':
-                                db.session.execute(text(f'ALTER TABLE application ADD COLUMN IF NOT EXISTS {col_name} BOOLEAN NOT NULL DEFAULT FALSE'))
-                            elif col_name == 'is_false_call':
-                                db.session.execute(text(f'ALTER TABLE application ADD COLUMN IF NOT EXISTS {col_name} BOOLEAN NOT NULL DEFAULT FALSE'))
-                            elif col_name == 'resolved_at':
-                                db.session.execute(text(f'ALTER TABLE application ADD COLUMN IF NOT EXISTS {col_name} TIMESTAMP WITH TIME ZONE'))
-                            elif col_name == 'priority' and table_name == 'application':
-                                db.session.execute(text(f'ALTER TABLE application ADD COLUMN IF NOT EXISTS {col_name} INTEGER NOT NULL DEFAULT 0'))
-                            elif col_name == 'city' and table_name == 'application':
-                                db.session.execute(text(f'ALTER TABLE application ADD COLUMN IF NOT EXISTS {col_name} VARCHAR(200)'))
-                            elif col_name == 'region' and table_name == 'application':
-                                db.session.execute(text(f'ALTER TABLE application ADD COLUMN IF NOT EXISTS {col_name} VARCHAR(200)'))
-                            
-                            db.session.commit()
-                            print(f"Added column {col_name} to {table_name}")
-                        except Exception as e:
-                            db.session.rollback()
-                            if 'already exists' not in str(e).lower() and 'duplicate' not in str(e).lower():
-                                print(f"Warning: Could not add column {col_name} to {table_name}: {e}")
-            
-            if 'name_change_history' not in existing_tables:
-                try:
-                    db.session.execute(text("""
-                        CREATE TABLE IF NOT EXISTS name_change_history (
-                            id SERIAL PRIMARY KEY,
-                            user_id INTEGER NOT NULL,
-                            old_name VARCHAR(150) NOT NULL,
-                            new_name VARCHAR(150) NOT NULL,
-                            changed_at TIMESTAMP WITH TIME ZONE NOT NULL DEFAULT CURRENT_TIMESTAMP,
-                            FOREIGN KEY (user_id) REFERENCES "user"(id)
-                        )
-                    """))
-                    db.session.commit()
-                    print("Created name_change_history table")
-                except Exception as e:
-                    db.session.rollback()
-                    if 'already exists' not in str(e).lower():
-                        print(f"Warning: Could not create name_change_history table: {e}")
-            
-            if 'news' not in existing_tables:
-                try:
-                    db.session.execute(text("""
-                        CREATE TABLE IF NOT EXISTS news (
-                            id SERIAL PRIMARY KEY,
-                            title VARCHAR(200) NOT NULL,
-                            content TEXT NOT NULL,
-                            news_type VARCHAR(50) NOT NULL,
-                            author_id INTEGER NOT NULL,
-                            created_at TIMESTAMP WITH TIME ZONE NOT NULL DEFAULT CURRENT_TIMESTAMP,
-                            updated_at TIMESTAMP WITH TIME ZONE NOT NULL DEFAULT CURRENT_TIMESTAMP,
-                            is_published BOOLEAN NOT NULL DEFAULT TRUE,
-                            FOREIGN KEY (author_id) REFERENCES "user"(id)
-                        )
-                    """))
-                    db.session.commit()
-                    print("Created news table")
-                except Exception as e:
-                    db.session.rollback()
-                    if 'already exists' not in str(e).lower():
-                        print(f"Warning: Could not create news table: {e}")
-            
-            print("Database schema verified")
-            
-        except Exception as e:
-            error_msg = str(e)
-            print(f"Error verifying database schema: {error_msg}")
-            if 'postgresql' not in error_msg.lower() and 'connection' not in error_msg.lower():
-                raise
-            elif 'UnicodeDecodeError' in error_msg or 'codec' in error_msg:
-                print("\n" + "="*60)
-                print("ENCODING ERROR DETECTED!")
-                print("="*60)
-                print("This usually means:")
-                print("1. Your .env file has encoding issues")
-                print("2. Database password contains special characters")
-                print("\nSOLUTIONS:")
-                print("1. Fix .env file encoding (save as UTF-8)")
-                print("2. Use simple ASCII characters in DB credentials")
-                print("3. Or URL-encode special characters in password")
-                print("="*60 + "\n")
-                raise
-            elif 'postgresql' in error_msg.lower() or 'connection' in error_msg.lower() or 'psycopg' in error_msg.lower():
-                print("\n" + "="*60)
-                print("POSTGRESQL CONNECTION ERROR!")
-                print("="*60)
-                print("Make sure:")
-                print("1. PostgreSQL is running")
-                print("2. Database exists: CREATE DATABASE asar_db;")
-                print("3. Credentials in .env are correct")
-                print("4. PostgreSQL is accessible from this host")
-                print("="*60 + "\n")
-                raise
-            else:
-                raise
+        db.create_all()

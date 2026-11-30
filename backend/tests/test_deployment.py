@@ -9,11 +9,11 @@ from sqlalchemy import inspect, text
 from werkzeug.datastructures import FileStorage
 
 from backend.website import db
-from backend.website.models import Application, ApplicationMedia, ModerationStatus, TelegramUpdateReceipt
+from backend.website.models import Application, ApplicationMedia, TelegramUpdateReceipt
 from backend.website.storage import save_upload, serve_upload
 from backend.telegram_bot.storage import DatabaseStorage
 from backend.telegram_bot.webhook import TelegramRuntime
-from backend.tests.request_helpers import png_bytes, post_request
+from backend.tests.conftest import PASSWORD, create_request, png_bytes
 
 PNG = png_bytes()
 
@@ -69,9 +69,8 @@ def test_storage_failure_does_not_fall_back_to_local_disk(app, monkeypatch, tmp_
 
 def test_private_media_is_authorized_before_creating_cloud_links(app, client, test_user, monkeypatch):
     calls = cloud(app, monkeypatch)
-    assert client.post('/api/auth/login', json={'email': test_user.email, 'password': 'Asar8!River2'}).status_code == 200
-    response = post_request(client, {'description': 'Нужна помощь с доставкой вещей',
-        'latitude': 43.22, 'longitude': 76.85, 'category': 'household'})
+    assert client.post('/api/auth/login', json={'email': test_user.email, 'password': PASSWORD}).status_code == 200
+    response = create_request(client)
     assert response.status_code == 201
     with app.app_context():
         application = db.session.get(Application, response.json['id'])
@@ -85,7 +84,7 @@ def test_private_media_is_authorized_before_creating_cloud_links(app, client, te
     assert not calls
     assert client.get('/api/uploads/verification.pdf').status_code == 302
     with app.app_context():
-        db.session.get(Application, response.json['id']).moderation_status = ModerationStatus.APPROVED
+        db.session.get(Application, response.json['id']).status = 'open'
         db.session.commit()
     assert public.get('/api/uploads/' + filename).status_code == 302
     assert public.get('/api/uploads/verification.pdf').status_code == 403
@@ -93,10 +92,10 @@ def test_private_media_is_authorized_before_creating_cloud_links(app, client, te
 
 def test_avatar_replacement_uses_storage_and_removes_the_old_object_after_commit(app, client, test_user, monkeypatch):
     calls = cloud(app, monkeypatch)
-    assert client.post('/api/auth/login', json={'email': test_user.email, 'password': 'Asar8!River2'}).status_code == 200
+    assert client.post('/api/auth/login', json={'email': test_user.email, 'password': PASSWORD}).status_code == 200
     avatars = []
     for _ in range(2):
-        response = client.post('/api/profile/edit', data={'avatar': (io.BytesIO(PNG), 'avatar.png')})
+        response = client.post('/api/profile', data={'avatar': (io.BytesIO(PNG), 'avatar.png')})
         assert response.status_code == 200, response.json
         avatars.append(response.json['user']['avatar'])
     assert avatars[0] != avatars[1]
@@ -107,8 +106,8 @@ def test_avatar_replacement_uses_storage_and_removes_the_old_object_after_commit
 
 def test_invalid_avatar_never_reaches_cloud_storage(app, client, test_user, monkeypatch):
     calls = cloud(app, monkeypatch)
-    assert client.post('/api/auth/login', json={'email': test_user.email, 'password': 'Asar8!River2'}).status_code == 200
-    response = client.post('/api/profile/edit', data={'avatar': (io.BytesIO(b'not a picture'), 'avatar.png')})
+    assert client.post('/api/auth/login', json={'email': test_user.email, 'password': PASSWORD}).status_code == 200
+    response = client.post('/api/profile', data={'avatar': (io.BytesIO(b'not a picture'), 'avatar.png')})
     assert response.status_code == 415
     assert not calls
 
@@ -168,65 +167,7 @@ def test_prepare_deploy_bootstraps_empty_database_and_can_run_again(app, test_us
             assert result.exit_code == 0, result.output
         with app.app_context():
             assert set(db.metadata.tables).issubset(inspect(db.engine).get_table_names())
-            assert db.session.execute(text('SELECT version_num FROM alembic_version')).scalar() == '20261126_application_cleanup'
-    finally:
-        with app.app_context():
-            db.session.execute(text('DROP TABLE IF EXISTS alembic_version'))
-            db.session.commit()
-
-
-def test_prepare_deploy_migrates_existing_records_without_replacing_them(app, test_user):
-    from flask_migrate import stamp
-    from backend.website.models import TelegramConversation, TelegramLinkToken, User
-    user_id = test_user.id
-    with app.app_context():
-        TelegramLinkToken.__table__.drop(db.engine)
-        TelegramUpdateReceipt.__table__.drop(db.engine)
-        TelegramConversation.__table__.drop(db.engine)
-        db.session.execute(text('ALTER TABLE "user" ALTER COLUMN password TYPE VARCHAR(150)'))
-        db.session.execute(text('ALTER TABLE "user" DROP COLUMN capability_onboarding_seen'))
-        db.session.execute(text('ALTER TABLE rating DROP COLUMN is_hidden'))
-        db.session.execute(text('ALTER TABLE application DROP COLUMN public_id'))
-        db.session.execute(text('ALTER TABLE resources DROP COLUMN moderation_status, DROP COLUMN rejection_reason, DROP COLUMN photos'))
-        db.session.commit()
-        stamp(revision='20261117_volunteer_location')
-    try:
-        result = app.test_cli_runner().invoke(args=['prepare-deploy'])
-        assert result.exit_code == 0, result.output
-        with app.app_context():
-            user = db.session.get(User, user_id)
-            assert user.email == 'test@example.com'
-            assert user.capability_onboarding_seen is True
-            column = next(c for c in inspect(db.engine).get_columns('user') if c['name'] == 'password')
-            assert column['type'].length == 255
-            assert inspect(db.engine).has_table('telegram_conversation')
-            assert inspect(db.engine).has_table('telegram_link_token')
-    finally:
-        with app.app_context():
-            db.session.execute(text('DROP TABLE IF EXISTS alembic_version'))
-            db.session.commit()
-
-
-def test_cleanup_migrates_escaped_text_and_confirmed_help(app, test_application, admin_user):
-    from flask_migrate import stamp
-    from backend.website.models import ApplicationResponse, ResponseStatus
-
-    with app.app_context():
-        application = db.session.get(Application, test_application.id)
-        application.description = 'Нужны &quot;коробки&quot; &amp; табличка &lt;b&gt;'
-        application.moderation_status = ModerationStatus.APPROVED
-        db.session.add(ApplicationResponse(application_id=application.id, responder_id=admin_user.id,
-            status=ResponseStatus.COMPLETED))
-        db.session.commit()
-        stamp(revision='20261119_resource_review')
-    try:
-        result = app.test_cli_runner().invoke(args=['prepare-deploy'])
-        assert result.exit_code == 0, result.output
-        with app.app_context():
-            application = db.session.get(Application, test_application.id)
-            assert application.description == 'Нужны "коробки" & табличка <b>'
-            assert application.is_resolved and application.status == 'completed'
-            assert application.resolved_at is not None
+            assert db.session.execute(text('SELECT version_num FROM alembic_version')).scalar() == '20261201_simplified'
     finally:
         with app.app_context():
             db.session.execute(text('DROP TABLE IF EXISTS alembic_version'))

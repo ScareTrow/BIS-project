@@ -6,7 +6,6 @@ from aiogram import Bot, Dispatcher, F
 from aiogram.types import Message, ErrorEvent
 from aiogram.filters import Command
 from aiogram.fsm.context import FSMContext
-from aiogram.fsm.state import State, StatesGroup
 from aiogram.fsm.storage.memory import MemoryStorage
 from aiogram.filters import ExceptionTypeFilter
 from aiogram.exceptions import TelegramAPIError
@@ -20,7 +19,7 @@ from werkzeug.local import LocalProxy
 from backend.telegram_bot.utils.database import get_app
 from backend.telegram_bot.config import Config
 from backend.telegram_bot.states import ApplicationStates
-from backend.telegram_bot.handlers import start, create, sos, resources, help, common, rating
+from backend.telegram_bot.handlers import start, create, sos, help, common, rating
 
 logging.basicConfig(
     level=logging.INFO,
@@ -42,7 +41,8 @@ def create_dispatcher(storage=None):
     dp.message.register(rating.cmd_my_requests, Command("requests"))
     dp.message.register(rating.cmd_my_requests, F.text == "📋 Мои заявки")
     dp.message.register(help.cmd_help, Command("help"))
-    dp.message.register(resources.cmd_resources, Command("resources"))
+    dp.message.register(rating.cmd_my_responses, Command("helping"))
+    dp.message.register(rating.cmd_my_responses, F.text == "🤝 Мои отклики")
 
 
     @dp.message(Command('location'))
@@ -80,8 +80,8 @@ def create_dispatcher(storage=None):
         F.location
     )
 
-    dp.callback_query.register(rating.handle_request_action, F.data.regexp(r"^(resp|done|close|rate|review):"))
-    dp.callback_query.register(resources.confirm_resource_callback, F.data.startswith("resource_confirm_"))
+    dp.callback_query.register(rating.handle_request_action,
+                               F.data.regexp(r"^(manage|resp|withdraw|done|close|cancel|rate|review):"))
 
 
     @dp.errors(ExceptionTypeFilter(TelegramAPIError))

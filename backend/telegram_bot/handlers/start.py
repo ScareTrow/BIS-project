@@ -41,23 +41,14 @@ async def cmd_start(message: Message):
                 keyboard=[
                     [KeyboardButton(text="📝 Создать заявку")],
                     [KeyboardButton(text="🚨 SOS - Экстренная помощь")],
-                    [KeyboardButton(text="📋 Мои заявки"), KeyboardButton(text="ℹ️ Помощь")]
+                    [KeyboardButton(text="📋 Мои заявки"), KeyboardButton(text="🤝 Мои отклики")],
+                    [KeyboardButton(text="ℹ️ Помощь")]
                 ],
                 resize_keyboard=True,
                 one_time_keyboard=False
             )
             
             await message.answer(welcome_text, reply_markup=keyboard)
-            if message.chat.type == 'private':
-                from backend.website import db
-                from backend.website.application_service import remind_about_legacy_ratings
-
-                try:
-                    with get_app().app_context():
-                        remind_about_legacy_ratings(user.id)
-                        db.session.commit()
-                except Exception:
-                    logger.exception('Could not queue legacy rating reminders')
         else:
             help_text = (
                 "Для использования бота необходимо связать ваш Telegram аккаунт с аккаунтом на сайте.\n\n"

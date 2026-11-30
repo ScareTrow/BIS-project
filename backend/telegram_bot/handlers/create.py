@@ -7,13 +7,10 @@ from backend.telegram_bot.states import ApplicationStates
 
 BOT_CATEGORIES = {
     'food': '🛒 Продукты',
-    'clothing': '👕 Вещи',
-    'household': '🔧 Бытовая помощь',
+    'clothing': '👕 Одежда и вещи',
+    'household': '🔧 Бытовая и социальная помощь',
     'delivery': '🚚 Доставка',
-    'volunteering': '🤝 Волонтёрство',
-    'social_project': '👥 Социальные инициативы',
-    'medicine': '💊 Медицина',
-    'shelter': '🏠 Убежище',
+    'health': '💊 Здоровье и безопасность',
 }
 
 
@@ -27,7 +24,7 @@ async def cmd_create(message: Message, state: FSMContext):
     keyboard = InlineKeyboardBuilder()
     for code, label in BOT_CATEGORIES.items():
         keyboard.button(text=label, callback_data=f'cat:{code}')
-    keyboard.adjust(2)
+    keyboard.adjust(1)
     keyboard.row(InlineKeyboardButton(text='⬅️ Отмена', callback_data='cat:cancel'))
     prompt = await message.answer('Выберите категорию:', reply_markup=keyboard.as_markup())
     await state.update_data(category_message_id=prompt.message_id, sos_mode=False)
