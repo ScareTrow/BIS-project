@@ -1,6 +1,7 @@
 import Footer from "@/components/layout/Footer";
 import Header from "@/components/layout/Header";
 import AuthProvider from "@/components/layout/AuthProvider";
+import GeoTracker from "@/components/layout/GeoTracker";
 import { ToastProvider } from "@/components/ui/Toast";
 import type { Metadata } from "next";
 import { Inter } from "next/font/google";
@@ -23,6 +24,7 @@ export default function RootLayout({
       <body className={inter.className}>
         <AuthProvider>
           <ToastProvider>
+          <GeoTracker />
           <Header />
           <main className="min-h-screen">
             {children}

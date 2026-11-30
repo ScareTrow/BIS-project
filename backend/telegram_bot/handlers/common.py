@@ -131,5 +131,30 @@ async def save_volunteer_location(message: Message, state: FSMContext):
         account.latitude, account.longitude = workflow.parse_point(message.location.latitude, message.location.longitude)
         db.session.commit()
     await state.clear()
-    await message.answer('Местоположение сохранено. Вы будете получать новые заявки в радиусе 10 км. '
-                         'Изменить или удалить точку можно в профиле на сайте.')
+    live = bool(getattr(message.location, 'live_period', None))
+    await message.answer('Геолокация включена. Вы будете получать новые заявки в радиусе 10 км'
+                         + (' — точка обновляется, пока идёт трансляция геопозиции.' if live else '.')
+                         + ' Отключить можно в профиле на сайте.')
+
+
+# Live location moves often; skip writes for jitter under this distance (metres).
+LIVE_MIN_MOVE_M = 100
+
+
+async def update_live_location(message: Message):
+    """Telegram live location arrives as edits of the shared message; keep the alert point current.
+
+    Only for linked accounts that still have geolocation enabled: disabling on the site stops updates.
+    """
+    location = getattr(message, 'location', None)
+    if location is None or message.from_user is None:
+        return
+    with create_app().app_context():
+        account = User.query.filter_by(telegram_id=str(message.from_user.id)).first()
+        if account is None or account.latitude is None or account.longitude is None:
+            return
+        latitude, longitude = workflow.parse_point(location.latitude, location.longitude)
+        if workflow.distance_km(account.latitude, account.longitude, latitude, longitude) * 1000 < LIVE_MIN_MOVE_M:
+            return
+        account.latitude, account.longitude = latitude, longitude
+        db.session.commit()

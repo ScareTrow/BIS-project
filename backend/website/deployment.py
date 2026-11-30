@@ -57,7 +57,7 @@ def register_deployment(app):
         try:
             response = requests.post(f'https://api.telegram.org/bot{token}/setWebhook',
                 json={'url': base_url + '/api/telegram/webhook', 'secret_token': secret,
-                      'max_connections': 1, 'allowed_updates': ['message', 'callback_query']}, timeout=20)
+                      'max_connections': 1, 'allowed_updates': ['message', 'edited_message', 'callback_query']}, timeout=20)
             success = response.ok and response.json().get('ok')
         except (requests.RequestException, ValueError):
             success = False
