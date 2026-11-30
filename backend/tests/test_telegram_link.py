@@ -99,3 +99,16 @@ async def test_group_start_cannot_bind(app, link_client, test_user):
     with app.app_context():
         await cmd_start(message)
         assert db.session.get(User, test_user.id).telegram_id is None
+
+
+def test_unlink_detaches_telegram_account(app, link_client, test_user):
+    token = new_link(link_client)
+    with app.app_context():
+        consume_link(token, '123456', 'volunteer')
+    response = link_client.delete('/api/telegram/link')
+    assert response.status_code == 200
+    assert response.json['user']['telegram_linked'] is False
+    with app.app_context():
+        user = db.session.get(User, test_user.id)
+        assert user.telegram_id is None and user.telegram_username is None
+    assert app.test_client().delete('/api/telegram/link').status_code == 401

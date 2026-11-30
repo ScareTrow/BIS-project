@@ -1,17 +1,16 @@
 'use client';
 
-import CategoryBadge from '@/components/common/CategoryBadge';
 import TelegramLink from '@/components/community/TelegramLink';
 import VolunteerLocation from '@/components/community/VolunteerLocation';
-import ListView from '@/components/home/ListView';
-import { InlineConfirm } from '@/components/ui/ActionFeedback';
-import { Badge } from '@/components/ui/Badge';
+import AvatarEditor from '@/components/profile/AvatarEditor';
+import Avatar from '@/components/profile/Avatar';
+import { MyRequests, MyResources, MyResponses, type ResponseEntry } from '@/components/profile/ProfileLists';
 import { Button, buttonClassName } from '@/components/ui/Button';
 import { Input } from '@/components/ui/Input';
 import { PageContainer } from '@/components/ui/PageContainer';
 import { Select } from '@/components/ui/Select';
-import { apiClient, errorText, type Application, type Resource, type ResponseStatus } from '@/lib/api';
-import { CITIES, fullName, RESPONSE_STATUS } from '@/lib/categories';
+import { apiClient, errorText, type Application, type Resource } from '@/lib/api';
+import { CITIES, fullName } from '@/lib/categories';
 import { formatPhone } from '@/lib/phone';
 import { useStore } from '@/lib/store';
 import Link from 'next/link';
@@ -30,7 +29,7 @@ function Profile() {
   const { user, authLoading } = useStore();
   const [tab, setTab] = useState<Tab>('requests');
   const [requests, setRequests] = useState<Application[] | null>(null);
-  const [responses, setResponses] = useState<{ response: { id: number; status: ResponseStatus }; application: Application }[] | null>(null);
+  const [responses, setResponses] = useState<ResponseEntry[] | null>(null);
   const [resources, setResources] = useState<Resource[] | null>(null);
 
   useEffect(() => {
@@ -49,14 +48,12 @@ function Profile() {
 
   return <PageContainer width="content">
     <header className="flex flex-wrap items-center gap-4">
-      {user.avatar
-        ? <img src={`/api/uploads/${user.avatar}`} alt="" className="h-16 w-16 rounded-full border object-cover" />
-        : <span className="grid h-16 w-16 place-items-center rounded-full bg-blue-100 text-2xl font-bold text-blue-700">{user.first_name[0]}</span>}
+      <Avatar src={user.avatar ? `/api/uploads/${user.avatar}` : null} name={fullName(user)} />
       <div>
         <h1 className="text-2xl font-bold">{fullName(user)}</h1>
-        <p className="text-sm text-gray-600">{user.email} · виден только вам</p>
+        <p className="text-sm text-gray-600">{user.phone ? formatPhone(user.phone) : 'Телефон не указан'}</p>
         <p className="text-sm text-gray-700">{user.average_rating != null ? `★ ${user.average_rating} · отзывов: ${user.rating_count}` : 'Отзывов пока нет'}
-          {' · '}<Link className="text-primary underline" href={`/users/${user.id}`}>публичный профиль</Link></p>
+          {' · '}<Link className="text-primary underline" href={`/users/${user.id}`}>Как видят ваш профиль другие</Link></p>
       </div>
     </header>
 
@@ -71,31 +68,11 @@ function Profile() {
           <button key={value} role="tab" type="button" aria-selected={tab === value} onClick={() => setTab(value)}
             className={`rounded-md px-4 py-2 text-sm font-semibold ${tab === value ? 'bg-blue-50 text-primary' : 'text-gray-600 hover:bg-gray-50'}`}>{label}</button>)}
       </div>
-      {tab === 'requests' && (requests === null ? <p>Загрузка…</p> : requests.length
-        ? <ListView applications={requests} showStatus />
-        : <p className="text-gray-600">Заявок пока нет. <Link href="/applications/new" className="text-primary underline">Попросить помощь</Link></p>)}
-      {tab === 'responses' && (responses === null ? <p>Загрузка…</p> : responses.length
-        ? <ul className="space-y-2">{responses.map(({ response, application }) => <li key={response.id}>
-            <Link href={`/applications/${application.public_id}`} className="flex flex-wrap items-center gap-2 rounded-lg border p-3 hover:bg-gray-50">
-              <CategoryBadge category={application.category} />
-              <span className="min-w-0 flex-1 truncate">{application.description}</span>
-              <Badge tone={response.status === 'accepted' ? 'info' : response.status === 'completed' ? 'success' : 'neutral'}>{RESPONSE_STATUS[response.status]}</Badge>
-            </Link>
-          </li>)}</ul>
-        : <p className="text-gray-600">Вы ещё не откликались. <Link href="/" className="text-primary underline">Найти заявки рядом</Link></p>)}
-      {tab === 'resources' && (resources === null ? <p>Загрузка…</p> : <div className="space-y-3">
-        <Link href="/resources/new" className={buttonClassName({ size: 'sm' })}>Предложить ресурс</Link>
-        {!resources.length && <p className="text-gray-600">Вы ещё ничего не предлагали.</p>}
-        <ul className="space-y-2">{resources.map(resource => <li key={resource.id} className="flex flex-wrap items-center gap-2 rounded-lg border p-3">
-          <CategoryBadge category={resource.category} />
-          <span className="min-w-0 flex-1 font-medium">{resource.name}</span>
-          {resource.status === 'active'
-            ? <InlineConfirm prompt="Снять объявление с карты?" onConfirm={() => apiClient.removeResource(resource.id).then(loadResources)}>Снять</InlineConfirm>
-            : <Badge tone={resource.status === 'taken_down' ? 'danger' : 'neutral'}>
-                {resource.status === 'taken_down' ? `Снято модератором${resource.removal_reason ? `: ${resource.removal_reason}` : ''}` : 'Снято вами'}
-              </Badge>}
-        </li>)}</ul>
-      </div>)}
+      {tab === 'requests' && <MyRequests items={requests} />}
+      {tab === 'responses' && <MyResponses items={responses} />}
+      {tab === 'resources' && <MyResources items={resources}
+        action={<Link href="/resources/new" className={buttonClassName({ size: 'sm' })}>Предложить ресурс</Link>}
+        onRemove={id => apiClient.removeResource(id).then(loadResources)} />}
     </section>
 
     <ProfileForm />
@@ -120,6 +97,14 @@ function ProfileForm() {
     phone: user?.phone || '', city: user?.city || '',
   });
   const [avatar, setAvatar] = useState<File | null>(null);
+  const [preview, setPreview] = useState('');
+  const [editing, setEditing] = useState<File | null>(null);
+  useEffect(() => {
+    if (!avatar) { setPreview(''); return; }
+    const url = URL.createObjectURL(avatar);
+    setPreview(url);
+    return () => URL.revokeObjectURL(url);
+  }, [avatar]);
   const [message, setMessage] = useState<{ text: string; error?: boolean } | null>(null);
   const [busy, setBusy] = useState(false);
 
@@ -133,6 +118,7 @@ function ProfileForm() {
     try {
       const { user: fresh } = await apiClient.updateProfile(data);
       setUser({ ...fresh, is_authenticated: true });
+      setAvatar(null);
       setMessage({ text: 'Профиль сохранён' });
     } catch (error) { setMessage({ text: errorText(error), error: true }); }
     finally { setBusy(false); }
@@ -149,9 +135,19 @@ function ProfileForm() {
       <Select label="Город" value={form.city || ''} onChange={city => setForm({ ...form, city })}
         options={[{ value: '', label: 'Не указан' }, ...CITIES.map(name => ({ value: name, label: name }))]} />
     </div>
-    <label className="form-field">Аватар (необязательно)
-      <input className="form-file" type="file" accept="image/jpeg,image/png,.jpg,.jpeg,.png" onChange={event => setAvatar(event.target.files?.[0] || null)} />
-    </label>
+    <div className="form-field">Аватар (необязательно)
+      <div className="flex flex-wrap items-center gap-3">
+        {preview && <img src={preview} alt="Новый аватар" className="h-14 w-14 rounded-full border object-cover" />}
+        <label className="btn btn-secondary relative min-h-9 w-fit cursor-pointer px-3 py-1.5 text-sm">
+          {preview ? 'Выбрать другое фото' : 'Выбрать фото'}
+          <input className="absolute inset-0 w-full cursor-pointer opacity-0" type="file" accept="image/jpeg,image/png,.jpg,.jpeg,.png"
+            onChange={event => { const file = event.target.files?.[0]; event.target.value = ''; if (file) setEditing(file); }} />
+        </label>
+        {preview && <button type="button" className="text-sm text-gray-600 underline" onClick={() => setAvatar(null)}>Не менять</button>}
+      </div>
+    </div>
+    {editing && <AvatarEditor file={editing} onCancel={() => setEditing(null)}
+      onDone={file => { setAvatar(file); setEditing(null); }} />}
     {message && <p role={message.error ? 'alert' : 'status'} className={message.error ? 'text-danger-dark' : 'text-success'}>{message.text}</p>}
     <Button type="submit" busy={busy}>Сохранить</Button>
   </form>;

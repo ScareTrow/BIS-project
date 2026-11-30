@@ -9,7 +9,9 @@ import L from 'leaflet';
 import 'leaflet/dist/leaflet.css';
 import LeafletIconFix from './LeafletIconFix';
 import CurrentLocationMarker from './CurrentLocationMarker';
-import type { MapPosition } from './CurrentLocationControl';
+import { useCurrentLocation, type MapPosition } from './CurrentLocationControl';
+import FlyToPoint from './FlyToPoint';
+import MapLocateButton from '@/components/home/MapLocateButton';
 
 interface ApplicationMapProps {
   center: [number, number];
@@ -57,6 +59,8 @@ if (typeof window !== 'undefined') {
 
 export default function ApplicationMap({ center, onLocationSelect, selected = true, userPosition }: ApplicationMapProps) {
   const markerRef = useRef<L.Marker>(null);
+  const location = useCurrentLocation();
+  const ownPosition = userPosition || location.fix?.point;
 
   useEffect(() => {
     // Дополнительная инициализация на случай, если глобальная не сработала
@@ -75,7 +79,7 @@ export default function ApplicationMap({ center, onLocationSelect, selected = tr
   }, [center]);
 
   return (
-    <div className="overflow-hidden rounded-lg border border-gray-200" style={{ height: '360px', width: '100%' }}>
+    <div className="relative isolate overflow-hidden rounded-lg border border-gray-200" style={{ height: '360px', width: '100%' }}>
     <MapContainer
       center={center}
       zoom={10}
@@ -95,8 +99,10 @@ export default function ApplicationMap({ center, onLocationSelect, selected = tr
         })}
       />}
       <LocationMarker onLocationSelect={onLocationSelect} />
-      {userPosition && <CurrentLocationMarker point={userPosition} />}
+      <FlyToPoint point={location.fix?.initial} />
+      {ownPosition && <CurrentLocationMarker point={ownPosition} />}
     </MapContainer>
+    <MapLocateButton {...location} />
     </div>
   );
 }

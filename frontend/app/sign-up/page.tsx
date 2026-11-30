@@ -2,7 +2,7 @@
 
 import { AuthCard } from '@/components/auth/AuthForm';
 import { Button } from '@/components/ui/Button';
-import { Input } from '@/components/ui/Input';
+import { Input, PasswordInput } from '@/components/ui/Input';
 import { apiClient, errorText } from '@/lib/api';
 import { safeNext } from '@/lib/nextPath';
 import { useStore } from '@/lib/store';
@@ -48,8 +48,8 @@ function SignUp() {
       {error && <p role="alert" className="rounded-lg border border-red-200 bg-red-50 p-3 text-sm text-red-800">{error}</p>}
       <Input id="firstName" label="Имя" autoComplete="given-name" required maxLength={150} {...field('firstName')} />
       <Input id="email" label="Email" type="email" autoComplete="email" required {...field('email')} />
-      <Input id="password1" label="Пароль" type="password" autoComplete="new-password" hint="Не меньше 8 символов" required {...field('password1')} />
-      <Input id="password2" label="Повторите пароль" type="password" autoComplete="new-password" required {...field('password2')} />
+      <PasswordInput id="password1" label="Пароль" autoComplete="new-password" hint="Не меньше 8 символов" required {...field('password1')} />
+      <PasswordInput id="password2" label="Повторите пароль" autoComplete="new-password" required {...field('password2')} />
       <Button type="submit" className="w-full" busy={busy}>Зарегистрироваться</Button>
     </form>
     <p className="text-center text-sm text-gray-600">Уже есть аккаунт?{' '}

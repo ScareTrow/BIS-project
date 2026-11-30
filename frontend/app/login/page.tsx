@@ -2,7 +2,7 @@
 
 import { AuthCard } from '@/components/auth/AuthForm';
 import { Button } from '@/components/ui/Button';
-import { Input } from '@/components/ui/Input';
+import { Input, PasswordInput } from '@/components/ui/Input';
 import { apiClient, errorText } from '@/lib/api';
 import { safeNext } from '@/lib/nextPath';
 import { useStore } from '@/lib/store';
@@ -41,7 +41,7 @@ function Login() {
     <form className="space-y-4" onSubmit={submit}>
       {error && <p role="alert" className="rounded-lg border border-red-200 bg-red-50 p-3 text-sm text-red-800">{error}</p>}
       <Input id="email" label="Email" type="email" autoComplete="email" required value={email} onChange={event => setEmail(event.target.value)} />
-      <Input id="password" label="Пароль" type="password" autoComplete="current-password" required value={password} onChange={event => setPassword(event.target.value)} />
+      <PasswordInput id="password" label="Пароль" autoComplete="current-password" required value={password} onChange={event => setPassword(event.target.value)} />
       <Button type="submit" className="w-full" busy={busy}>Войти</Button>
     </form>
     <p className="text-center text-sm text-gray-600">Нет аккаунта?{' '}

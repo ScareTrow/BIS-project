@@ -75,3 +75,16 @@ def consume_link(token, telegram_id, username=None):
         db.session.rollback()
         raise ValueError('Этот Telegram уже привязан к другому аккаунту ASAR.') from None
     return user
+
+
+@telegram_link.delete('/api/telegram/link')
+@login_required
+def unlink():
+    """Detach the Telegram account; the bot stops sending notifications."""
+    from .auth import session_user
+    user = User.query.filter_by(id=current_user.id).with_for_update().one()
+    user.telegram_id = None
+    user.telegram_username = None
+    TelegramLinkToken.query.filter_by(user_id=user.id).delete()
+    db.session.commit()
+    return jsonify(user=session_user(user))

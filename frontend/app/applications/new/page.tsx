@@ -63,7 +63,7 @@ export default function NewApplicationPage() {
 
   if (authLoading || !user?.is_authenticated) return <p className="container mx-auto p-6">Загрузка…</p>;
   return <PageContainer width="form">
-    <PageHeader title="Попросить помощь" description="Заявка появится на карте после проверки модератором. Срочная ситуация — используйте SOS на главной." />
+    <PageHeader title="Создать заявку" description="Заявка появится на карте после проверки модератором. Срочная ситуация — используйте SOS на главной." />
     <form className="card space-y-5" onSubmit={submit} noValidate>
       <Select label="Категория" value={category} onChange={setCategory}
         options={ALL_CATEGORIES.map(value => ({ value, label: CATEGORY_META[value].label }))} />
