@@ -9,8 +9,8 @@ import "./globals.css";
 const inter = Inter({ subsets: ["latin", "cyrillic"] });
 
 export const metadata: Metadata = {
-  title: "ASAR.kz - Экстренная помощь и обмен ресурсами",
-  description: "Платформа взаимопомощи и экстренного реагирования в Казахстане",
+  title: "ASAR — взаимопомощь рядом",
+  description: "Попросите о помощи или помогите тем, кто рядом",
 };
 
 export default function RootLayout({

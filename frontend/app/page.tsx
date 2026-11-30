@@ -1,26 +1,26 @@
 'use client';
 
 import MapView from '@/components/home/MapView';
-import { useCurrentLocation } from '@/components/common/CurrentLocationControl';
+import ListView from '@/components/home/ListView';
+import ResourceDetails from '@/components/home/ResourceDetails';
 import SOSDialog from '@/components/home/SOSDialog';
-import { Badge } from '@/components/ui/Badge';
+import CategoryBadge from '@/components/common/CategoryBadge';
+import { useCurrentLocation } from '@/components/common/CurrentLocationControl';
 import { Button, buttonClassName } from '@/components/ui/Button';
 import { PageContainer } from '@/components/ui/PageContainer';
-import { PageHeader } from '@/components/ui/PageHeader';
-import { SectionTitle } from '@/components/ui/SectionTitle';
 import { Select } from '@/components/ui/Select';
-import { apiClient, Application, ApplicationCategory, ApplicationStatus } from '@/lib/api';
-import { communityApi } from '@/lib/community-api';
-import { useTranslation } from '@/lib/i18n';
-import { getCityByName, kazakhstanCities } from '@/lib/kazakhstanCities';
+import { apiClient, Application, ApplicationCategory, Resource } from '@/lib/api';
+import { ALL_CATEGORIES, CATEGORY_META, CITIES } from '@/lib/categories';
+import { getCityByName } from '@/lib/kazakhstanCities';
 import { useStore } from '@/lib/store';
-import { AlertCircle, MapPin } from 'lucide-react';
+import { AlertCircle, HandHeart, List, Map as MapIcon, PackageOpen } from 'lucide-react';
 import Link from 'next/link';
 import { useRouter, useSearchParams } from 'next/navigation';
 import { Suspense, useEffect, useMemo, useState } from 'react';
 
-const defaultCity = 'Алматы';
-const statuses: ApplicationStatus[] = ['active', 'open', 'in_progress'];
+type Tab = 'requests' | 'resources';
+type View = 'map' | 'list';
+const KAZAKHSTAN: [number, number] = [48.0, 67.0];
 
 export default function HomePage() {
   return <Suspense><Home /></Suspense>;
@@ -29,27 +29,24 @@ export default function HomePage() {
 function Home() {
   const router = useRouter();
   const params = useSearchParams();
-  const { user, authLoading, language, shouldRefreshApplications, setShouldRefreshApplications } = useStore();
-  const t = useTranslation(language);
-  const [showSOS, setShowSOS] = useState(false);
-  const [status, setStatus] = useState<ApplicationStatus>('active');
-  const [matching, setMatching] = useState(false);
+  const { user, authLoading } = useStore();
+  const [tab, setTab] = useState<Tab>(params.get('tab') === 'resources' ? 'resources' : 'requests');
+  const [view, setView] = useState<View>('map');
+  const [city, setCity] = useState<string>('all');
   const [category, setCategory] = useState<ApplicationCategory | 'all'>('all');
-  const [showResources, setShowResources] = useState(true);
   const [applications, setApplications] = useState<Application[]>([]);
+  const [resources, setResources] = useState<Resource[]>([]);
   const [loading, setLoading] = useState(true);
-  const [error, setError] = useState('');
-  const [guestCity, setGuestCity] = useState(defaultCity);
-  const [sosCenter, setSosCenter] = useState<[number, number] | null>(null);
+  const [error, setError] = useState(false);
   const [revision, setRevision] = useState(0);
-  const currentLocation = useCurrentLocation();
-  const city = (user?.city && (getCityByName(user.city)?.name || user.city)) || guestCity;
-  const cityPoint = getCityByName(city);
-  const center = useMemo<[number, number] | undefined>(() =>
-    sosCenter || (cityPoint ? [cityPoint.lat, cityPoint.lng] : undefined), [cityPoint, sosCenter]);
-  const onlyMatches = matching && !!user?.is_authenticated;
-  const filtersChanged = status !== 'active' || onlyMatches || category !== 'all';
-  const filteredApplications = category === 'all' ? applications : applications.filter(item => item.category === category);
+  const [showSOS, setShowSOS] = useState(false);
+  const [focus, setFocus] = useState<[number, number] | null>(null);
+  const location = useCurrentLocation();
+
+  // Start from the user's own city once the session is known; any city can be chosen afterwards.
+  useEffect(() => {
+    if (!authLoading && user?.city && CITIES.includes(user.city)) setCity(user.city);
+  }, [authLoading, user?.city]);
 
   useEffect(() => {
     if (params.get('sos') === '1' && user?.is_authenticated) {
@@ -60,99 +57,102 @@ function Home() {
 
   useEffect(() => {
     if (authLoading) return;
-    let active = true;
-    let latest = 0;
-    async function load(refresh = false) {
-      const request = ++latest;
-      setLoading(true);
-      setError('');
-      try {
-        const [points, matches] = await Promise.all([
-          apiClient.getApplications(refresh, city, status),
-          onlyMatches ? communityApi.matching() : Promise.resolve(null),
-        ]);
-        if (!active || request !== latest) return;
-        const matchIds = matches && new Set(matches.map(item => item.id));
-        setApplications(matchIds ? points.filter(point => matchIds.has(point.id) && point.status !== 'pending') : points);
-      } catch {
-        if (active && request === latest) setError('home.loadError');
-      } finally {
-        if (active && request === latest) setLoading(false);
-      }
-    }
-    const refresh = () => { if (!document.hidden) void load(true); };
-    void load();
-    window.addEventListener('focus', refresh);
-    window.addEventListener('applications-updated', refresh);
-    document.addEventListener('visibilitychange', refresh);
-    return () => {
-      active = false;
-      window.removeEventListener('focus', refresh);
-      window.removeEventListener('applications-updated', refresh);
-      document.removeEventListener('visibilitychange', refresh);
-    };
-  }, [authLoading, city, status, onlyMatches, revision]);
+    const controller = new AbortController();
+    const filters = { city: city === 'all' ? undefined : city, category: category === 'all' ? undefined : category, limit: 500 };
+    setLoading(true);
+    setError(false);
+    const load = tab === 'requests'
+      ? apiClient.getApplications(filters, controller.signal).then(data => setApplications(data.items))
+      : apiClient.getResources(filters, controller.signal).then(data => setResources(data.items));
+    load.catch(() => { if (!controller.signal.aborted) setError(true); })
+      .finally(() => { if (!controller.signal.aborted) setLoading(false); });
+    return () => controller.abort();
+  }, [authLoading, tab, city, category, revision]);
 
-  useEffect(() => {
-    if (shouldRefreshApplications) {
-      setRevision(current => current + 1);
-      setShouldRefreshApplications(false);
-      sessionStorage.removeItem('shouldRefreshApplications');
-      sessionStorage.removeItem('lastApplicationId');
-    }
-  }, [shouldRefreshApplications, setShouldRefreshApplications]);
-
-  function resetFilters() {
-    setStatus('active');
-    setMatching(false);
-    setCategory('all');
-  }
-
-  const sosAction = user?.is_authenticated
-    ? <Button variant="danger" className="w-full sm:w-auto" onClick={() => setShowSOS(true)}><AlertCircle aria-hidden="true" className="h-4 w-4" />SOS</Button>
-    : <Link href="/login?next=%2F%3Fsos%3D1" className={buttonClassName({ variant: 'danger', className: 'w-full sm:w-auto' })}>SOS</Link>;
+  const cityPoint = city === 'all' ? null : getCityByName(city);
+  const center = useMemo<[number, number]>(() => focus || (cityPoint ? [cityPoint.lat, cityPoint.lng] : KAZAKHSTAN),
+    [focus, cityPoint]);
+  const count = tab === 'requests' ? applications.length : resources.length;
+  const loginFirst = (next: string) => `/login?next=${encodeURIComponent(next)}`;
 
   return <PageContainer>
-    <PageHeader title={t('home.hero.title')} description={t('home.hero.subtitle')} />
-    <div className="flex flex-wrap gap-3">
-      <Link href={user?.is_authenticated ? '/applications/new' : '/login?next=%2Fapplications%2Fnew'} className={buttonClassName()}>{t('home.hero.createApplication')}</Link>
-      <Button variant="secondary" onClick={() => {
-        setStatus('open');
-        document.getElementById('request-map')?.scrollIntoView();
-      }}>{t('home.helpOthers')}</Button>
-      {sosAction}
-    </div>
-    {showSOS && <SOSDialog onClose={() => setShowSOS(false)} onCreated={(_id, point) => {
+    <section className="space-y-4">
+      <div>
+        <h1 className="text-2xl font-bold text-gray-900 sm:text-3xl">Взаимопомощь рядом</h1>
+        <p className="mt-1 text-gray-600">Попросите о помощи или помогите тем, кто рядом. Один аккаунт для всего.</p>
+      </div>
+      <div className="flex flex-wrap gap-3">
+        <Link href={user?.is_authenticated ? '/applications/new' : loginFirst('/applications/new')} className={buttonClassName()}>
+          <HandHeart aria-hidden="true" className="h-4 w-4" />Попросить помощь
+        </Link>
+        <Link href={user?.is_authenticated ? '/resources/new' : loginFirst('/resources/new')} className={buttonClassName({ variant: 'secondary' })}>
+          <PackageOpen aria-hidden="true" className="h-4 w-4" />Предложить ресурс
+        </Link>
+        {user?.is_authenticated
+          ? <Button variant="danger" onClick={() => setShowSOS(true)}><AlertCircle aria-hidden="true" className="h-4 w-4" />SOS</Button>
+          : <Link href={loginFirst('/?sos=1')} className={buttonClassName({ variant: 'danger' })}><AlertCircle aria-hidden="true" className="h-4 w-4" />SOS</Link>}
+      </div>
+    </section>
+
+    {showSOS && <SOSDialog onClose={() => setShowSOS(false)} onCreated={point => {
       setShowSOS(false);
-      setSosCenter(point);
+      setTab('requests');
       setCategory('all');
-      setMatching(false);
-      setStatus('open');
-      setRevision(current => current + 1);
+      setFocus(point);
+      setRevision(value => value + 1);
     }} />}
-    <section id="request-map" aria-labelledby="request-map-title" className="card space-y-4">
+
+    <section className="card space-y-4" aria-label="Заявки и ресурсы">
       <div className="flex flex-wrap items-center justify-between gap-3">
-        <SectionTitle id="request-map-title">{t('home.requestMap')}</SectionTitle>
-        <Badge tone="info"><MapPin aria-hidden="true" className="h-4 w-4" />{city}</Badge>
+        <div role="tablist" aria-label="Что показать" className="inline-flex rounded-lg border bg-gray-50 p-1">
+          {([['requests', 'Заявки'], ['resources', 'Ресурсы']] as const).map(([value, label]) =>
+            <button key={value} role="tab" type="button" aria-selected={tab === value}
+              onClick={() => { setTab(value); setFocus(null); }}
+              className={`rounded-md px-4 py-2 text-sm font-semibold ${tab === value ? 'bg-white text-primary shadow-sm' : 'text-gray-600'}`}>
+              {label}
+            </button>)}
+        </div>
+        <div className="inline-flex rounded-lg border bg-gray-50 p-1" aria-label="Вид">
+          {([['map', 'Карта', MapIcon], ['list', 'Список', List]] as const).map(([value, label, Icon]) =>
+            <button key={value} type="button" aria-pressed={view === value} onClick={() => setView(value)}
+              className={`inline-flex items-center gap-1.5 rounded-md px-3 py-2 text-sm font-semibold ${view === value ? 'bg-white text-primary shadow-sm' : 'text-gray-600'}`}>
+              <Icon aria-hidden="true" className="h-4 w-4" />{label}
+            </button>)}
+        </div>
       </div>
-      <div className="grid gap-3 sm:grid-cols-2 lg:grid-cols-4">
-        {!user?.city && <Select label={t('home.city')} value={guestCity} onChange={value => { setSosCenter(null); setGuestCity(value); }}
-          options={kazakhstanCities.map(item => ({ value: item.name, label: item.name }))} />}
-        <Select label={t('ui.status')} value={status} onChange={setStatus}
-          options={statuses.map(value => ({ value, label: t(`status.${value}`) }))} />
-        {user?.is_authenticated && <Select label={t('home.requestFilter')} value={onlyMatches ? 'matching' : 'all'}
-          onChange={value => setMatching(value === 'matching')}
-          options={[{ value: 'all', label: t('home.allRequests') }, { value: 'matching', label: t('home.matchingRequests') }]} />}
+
+      <div className="grid gap-3 sm:grid-cols-2 lg:max-w-xl">
+        <Select label="Город" value={city} onChange={value => { setFocus(null); setCity(value); }}
+          options={[{ value: 'all', label: 'Все города' }, ...CITIES.map(name => ({ value: name, label: name }))]} />
+        <Select label="Категория" value={category} onChange={setCategory}
+          options={[{ value: 'all' as const, label: 'Все категории' }, ...ALL_CATEGORIES.map(value => ({ value, label: CATEGORY_META[value].label }))]} />
       </div>
-      {filtersChanged && <Button size="sm" variant="ghost" onClick={resetFilters}>{t('home.resetFilters')}</Button>}
-      {error && <p role="alert" className="text-danger-dark">{t(error)} <button type="button" className="underline" onClick={() => setRevision(current => current + 1)}>{t('home.retry')}</button></p>}
-      {loading && <p role="status" className="text-gray-600">{t('home.mapLoading')}</p>}
-      {!loading && !error && filteredApplications.length === 0 && <p className="text-gray-600">
-        {t(onlyMatches ? 'home.noMatches' : 'home.noApplications')}{onlyMatches && <> <Link href="/profile/edit" className="text-primary underline">{t('home.preferences')}</Link></>}
+
+      {tab === 'requests' && <p className="text-sm text-gray-600">
+        Точка заявки видна всем. Красным отмечены SOS и срочные заявки. Откликнуться можно на странице заявки.
       </p>}
-      <MapView applications={filteredApplications} center={center} city={city} location={currentLocation}
-        selectedCategory={category} onCategoryChange={setCategory}
-        showResources={showResources} onShowResourcesChange={setShowResources} />
+      {tab === 'resources' && <p className="text-sm text-gray-600">
+        Ресурсы — бесплатные предложения помощи и вещей. Свяжитесь с владельцем напрямую.
+      </p>}
+      {error && <p role="alert" className="text-danger-dark">Не удалось загрузить данные.{' '}
+        <button type="button" className="underline" onClick={() => setRevision(value => value + 1)}>Повторить</button></p>}
+      {loading && <p role="status" className="text-gray-600">Загрузка…</p>}
+      {!loading && !error && count === 0 && <p className="text-gray-600">
+        {tab === 'requests' ? 'Открытых заявок по этим фильтрам нет.' : 'Ресурсов по этим фильтрам нет.'}
+        {city !== 'all' && <> <button type="button" className="text-primary underline" onClick={() => setCity('all')}>Показать все города</button></>}
+      </p>}
+
+      {view === 'map'
+        ? <MapView center={center} zoom={city === 'all' && !focus ? 5 : 12} location={location}
+            applications={tab === 'requests' ? applications : []} resources={tab === 'resources' ? resources : []} />
+        : tab === 'requests'
+          ? <ListView applications={applications} />
+          : <ul className="grid grid-cols-1 gap-4 md:grid-cols-2 lg:grid-cols-3">
+              {resources.map(resource => <li key={resource.id} className="card space-y-2">
+                <CategoryBadge category={resource.category} />
+                <ResourceDetails resource={resource} />
+              </li>)}
+            </ul>}
     </section>
   </PageContainer>;
 }

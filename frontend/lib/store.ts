@@ -21,10 +21,8 @@ export const useStore = create<State>(set => ({
   setAuthLoading: authLoading => set({ authLoading }),
   user: null, setUser: user => set({ user }),
   language: 'ru',
-  setLanguage: language => {
-    if (typeof window !== 'undefined') localStorage.setItem('language', language);
-    set({ language });
-  },
+  // The simplified site is Russian only; the setter remains for shared components.
+  setLanguage: () => set({ language: 'ru' }),
   viewMode: 'map',
   setViewMode: viewMode => {
     if (typeof window !== 'undefined') localStorage.setItem('viewMode', viewMode);

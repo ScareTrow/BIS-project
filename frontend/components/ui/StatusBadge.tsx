@@ -1,18 +1,13 @@
-'use client';
-
-import { useStore } from '@/lib/store';
-import { useTranslation } from '@/lib/i18n';
+import type { RequestStatus } from '@/lib/api';
+import { REQUEST_STATUS } from '@/lib/categories';
 import { Badge } from './Badge';
 
-const tones = {
-  open: 'info', pending: 'warning', in_progress: 'warning', completed: 'success',
-  approved: 'success', rejected: 'danger', false_call: 'danger', expired: 'neutral',
-} as const;
+export function StatusBadge({ status }: { status: RequestStatus }) {
+  const meta = REQUEST_STATUS[status] || { label: status, tone: 'neutral' as const };
+  return <Badge tone={meta.tone}>{meta.label}</Badge>;
+}
 
-export function StatusBadge({ status }: { status: string }) {
-  const t = useTranslation(useStore(state => state.language));
-  const known = Object.hasOwnProperty.call(tones, status);
-  return <Badge tone={known ? tones[status as keyof typeof tones] : 'neutral'}>
-    {t(known ? `status.${status}` : 'status.unknown')}
-  </Badge>;
+/** SOS goes live before review; never call it "approved" until a moderator has looked at it. */
+export function SosBadge({ reviewed }: { reviewed: boolean }) {
+  return <Badge tone="danger">{reviewed ? 'SOS · проверено модератором' : 'SOS · ещё не проверено'}</Badge>;
 }

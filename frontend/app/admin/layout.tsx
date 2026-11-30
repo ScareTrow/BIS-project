@@ -1,73 +1,53 @@
 'use client';
 
-import { ADMIN_COUNTS_EVENT } from '@/components/admin/shared';
+import { ADMIN_COUNTS_EVENT } from '@/components/admin/admin';
 import { apiClient } from '@/lib/api';
 import { useStore } from '@/lib/store';
-import { ClipboardCheck, LayoutDashboard, Newspaper, Shield, SlidersHorizontal, Users } from 'lucide-react';
+import { ClipboardCheck, ClipboardList, MapPinned, Shield, Users } from 'lucide-react';
 import Link from 'next/link';
 import { usePathname } from 'next/navigation';
 import { useEffect, useState, type ReactNode } from 'react';
 
 const NAV = [
-  { href: '/admin', label: 'Обзор', icon: LayoutDashboard, exact: true },
-  { href: '/admin/applications', label: 'Проверка заявок', icon: ClipboardCheck, badge: 'pending_applications' as const },
-  { href: '/admin/resources', label: 'Проверка пунктов помощи', icon: ClipboardCheck, badge: 'pending_resources' as const },
+  { href: '/admin', label: 'Очередь проверки', icon: ClipboardCheck, exact: true },
+  { href: '/admin/applications', label: 'Все заявки', icon: ClipboardList },
+  { href: '/admin/resources', label: 'Ресурсы', icon: MapPinned },
   { href: '/admin/users', label: 'Пользователи', icon: Users },
-  { href: '/admin/news', label: 'Новости', icon: Newspaper },
-  ...(process.env.NEXT_PUBLIC_FEATURE_TRIAGE === 'true' ? [{ href: '/admin/community', label: 'Правила и аналитика', icon: SlidersHorizontal }] : []),
 ];
 
 export default function AdminLayout({ children }: { children: ReactNode }) {
   const pathname = usePathname() || '';
   const { user } = useStore();
-  const [counts, setCounts] = useState<Awaited<ReturnType<typeof apiClient.getAdminCounts>> | null>(null);
+  const [queue, setQueue] = useState(0);
 
   useEffect(() => {
     if (!user?.isAdmin) return;
     let active = true;
-    const load = () => apiClient.getAdminCounts().then(data => { if (active) setCounts(data); }).catch(() => {});
-    load();
+    const load = () => apiClient.adminCounts().then(data => { if (active) setQueue(data.pending + data.unreviewed_sos); }).catch(() => {});
+    void load();
     window.addEventListener(ADMIN_COUNTS_EVENT, load);
     return () => { active = false; window.removeEventListener(ADMIN_COUNTS_EVENT, load); };
   }, [user?.isAdmin]);
 
-  // Не показываем меню, пока не ясно, что это администратор: сами страницы делают редирект.
   if (!user?.isAdmin) return <>{children}</>;
-
-  return (
-    <div className="min-h-screen bg-gray-50">
-      <div className="bg-white border-b border-gray-200 sticky top-0 z-30">
-        <div className="container mx-auto px-4">
-          <div className="flex items-center gap-2 pt-3 text-sm text-gray-500">
-            <Shield className="w-4 h-4 text-purple-600" />
-            <span>Панель администратора</span>
-          </div>
-          <nav aria-label="Разделы админки" className="flex gap-1 overflow-x-auto -mb-px">
-            {NAV.map(({ href, label, icon: Icon, exact, badge }) => {
-              const active = exact ? pathname === href : pathname.startsWith(href);
-              return (
-                <Link
-                  key={href}
-                  href={href}
-                  aria-current={active ? 'page' : undefined}
-                  className={`flex items-center gap-2 whitespace-nowrap px-3 py-3 border-b-2 text-sm font-medium transition-colors ${
-                    active ? 'border-blue-600 text-blue-700' : 'border-transparent text-gray-600 hover:text-gray-900 hover:border-gray-300'
-                  }`}
-                >
-                  <Icon className="w-4 h-4" />
-                  {label}
-                  {badge && !!counts?.[badge] && (
-                    <span className="rounded-full bg-yellow-500 text-white text-xs font-bold px-2 py-0.5" title={label}>
-                      {counts[badge]}
-                    </span>
-                  )}
-                </Link>
-              );
-            })}
-          </nav>
+  return <div className="min-h-screen bg-gray-50">
+    <div className="sticky top-0 z-30 border-b border-gray-200 bg-white">
+      <div className="container mx-auto px-4">
+        <div className="flex items-center gap-2 pt-3 text-sm text-gray-500">
+          <Shield className="h-4 w-4 text-purple-600" />{user.is_super_admin ? 'Администратор' : 'Модератор'}
         </div>
+        <nav aria-label="Разделы модерации" className="-mb-px flex gap-1 overflow-x-auto">
+          {NAV.map(({ href, label, icon: Icon, exact }) => {
+            const active = exact ? pathname === href : pathname.startsWith(href);
+            return <Link key={href} href={href} aria-current={active ? 'page' : undefined}
+              className={`flex items-center gap-2 whitespace-nowrap border-b-2 px-3 py-3 text-sm font-medium ${active ? 'border-blue-600 text-blue-700' : 'border-transparent text-gray-600 hover:text-gray-900'}`}>
+              <Icon className="h-4 w-4" />{label}
+              {exact && queue > 0 && <span className="rounded-full bg-yellow-500 px-2 py-0.5 text-xs font-bold text-white">{queue}</span>}
+            </Link>;
+          })}
+        </nav>
       </div>
-      <div className="container mx-auto px-4 py-6">{children}</div>
     </div>
-  );
+    <div className="container mx-auto px-4 py-6">{children}</div>
+  </div>;
 }
