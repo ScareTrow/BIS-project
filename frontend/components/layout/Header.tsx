@@ -2,7 +2,7 @@
 
 import { apiClient, Notification } from '@/lib/api';
 import { useStore } from '@/lib/store';
-import { Bell, Home, LogIn, LogOut, Menu, Shield, UserCircle, X } from 'lucide-react';
+import { Bell, Home, Info, LogIn, LogOut, Menu, Shield, UserCircle, X } from 'lucide-react';
 import Link from 'next/link';
 import { usePathname, useRouter } from 'next/navigation';
 import { useCallback, useEffect, useRef, useState } from 'react';
@@ -67,6 +67,7 @@ export default function Header() {
 
   const links = [
     { href: '/', label: 'Карта и заявки', icon: Home },
+    { href: '/about', label: 'О проекте', icon: Info },
     user?.is_authenticated
       ? { href: '/profile', label: 'Профиль', icon: UserCircle }
       : { href: '/login', label: 'Войти', icon: LogIn },
