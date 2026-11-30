@@ -1,7 +1,7 @@
 import { fireEvent, render, screen, waitFor } from '@testing-library/react';
 import TelegramLink from '@/components/community/TelegramLink';
 import { clampOffset, coverScale } from '@/components/profile/AvatarEditor';
-import { MyRequests, shortAddress } from '@/components/profile/ProfileLists';
+import { MyRequests, MyResponses, shortAddress } from '@/components/profile/ProfileLists';
 import { PasswordInput } from '@/components/ui/Input';
 import { apiClient, type Application } from '@/lib/api';
 import { useStore } from '@/lib/store';
@@ -43,9 +43,17 @@ test('my requests split into current and history; history drops urgency', () => 
   expect(screen.queryByText('Срочно')).not.toBeInTheDocument();
 });
 
-test('empty requests offer to create one', () => {
+test('empty tabs show only the action button, without the list', () => {
   render(<MyRequests items={[]} />);
-  expect(screen.getAllByRole('link', { name: 'Создать заявку' }).length).toBeGreaterThan(0);
+  expect(screen.getByRole('link', { name: 'Создать заявку' })).toHaveAttribute('href', '/applications/new');
+  expect(screen.queryByRole('tab', { name: /Текущие/ })).not.toBeInTheDocument();
+  expect(screen.queryByText(/Заявок пока нет/)).not.toBeInTheDocument();
+});
+
+test('empty responses offer to find requests nearby', () => {
+  render(<MyResponses items={[]} />);
+  expect(screen.getByRole('link', { name: 'Найти заявки рядом' })).toHaveAttribute('href', '/');
+  expect(screen.queryByRole('tab', { name: /Текущие/ })).not.toBeInTheDocument();
 });
 
 test('addresses are shortened', () => {
