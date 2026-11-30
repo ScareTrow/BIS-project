@@ -3,7 +3,7 @@ import sys
 import logging
 import asyncio
 from aiogram import Bot, Dispatcher, F
-from aiogram.types import Message, ErrorEvent
+from aiogram.types import BotCommand, ErrorEvent, Message
 from aiogram.filters import Command
 from aiogram.fsm.context import FSMContext
 from aiogram.fsm.storage.memory import MemoryStorage
@@ -15,7 +15,6 @@ project_root = os.path.dirname(backend_dir)
 if project_root not in sys.path:
     sys.path.insert(0, project_root)
 
-from werkzeug.local import LocalProxy
 from backend.telegram_bot.utils.database import get_app
 from backend.telegram_bot.config import Config
 from backend.telegram_bot.states import ApplicationStates
@@ -26,9 +25,6 @@ logging.basicConfig(
     format='%(asctime)s - %(name)s - %(levelname)s - %(message)s'
 )
 logger = logging.getLogger(__name__)
-
-flask_app = LocalProxy(get_app)
-
 
 def create_dispatcher(storage=None):
     dp = Dispatcher(storage=storage or MemoryStorage())
@@ -108,6 +104,10 @@ async def main():
     from backend.telegram_bot.storage import DatabaseStorage
     dp = create_dispatcher(DatabaseStorage(get_app()))
     bot = Bot(token=Config.TELEGRAM_BOT_TOKEN)
+    try:
+        await bot.set_my_commands([BotCommand(command=name, description=text) for name, text in help.BOT_COMMANDS])
+    except TelegramAPIError:
+        logger.warning("Could not update the Telegram command menu")
     logger.info("Telegram bot started...")
     await dp.start_polling(bot)
 

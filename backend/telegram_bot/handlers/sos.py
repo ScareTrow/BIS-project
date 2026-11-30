@@ -1,6 +1,5 @@
 import logging
 from aiogram.types import Message
-from aiogram.filters import Command
 from aiogram.fsm.context import FSMContext
 from backend.telegram_bot.middleware.auth import require_auth
 from backend.telegram_bot.states import ApplicationStates
@@ -22,8 +21,7 @@ async def cmd_sos(message: Message, state: FSMContext):
             "⚠️ <i>SOS публикуется сразу. Лимит — 3 SOS за час.</i>"
         )
         
-        sent_msg = await message.answer(sos_text, parse_mode="HTML")
-        await state.update_data(help_message_id=sent_msg.message_id)
+        await message.answer(sos_text, parse_mode="HTML")
         await state.set_state(ApplicationStates.waiting_photo)
     except Exception as e:
         logger.error(f"Error in cmd_sos: {e}")

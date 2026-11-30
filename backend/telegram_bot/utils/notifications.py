@@ -8,10 +8,25 @@ from backend.telegram_bot.config import Config
 
 logger = logging.getLogger(__name__)
 
+# Every notice type created in website/workflow.py and website/admin.py.
+EMOJI = {
+    'new_request': '📍',
+    'new_response': '👋',
+    'response_accepted': '👍',
+    'response_declined': '↩️',
+    'response_withdrawn': '🙅',
+    'application_approved': '✅',
+    'application_rejected': '❌',
+    'application_completed': '🎉',
+    'application_closed': '🚫',
+    'rating_received': '⭐',
+    'resource_taken_down': '📦',
+}
+
 
 async def send_notification_async(telegram_id, title, message, notification_type=None, reply_markup=None):
     if not telegram_id:
-        logger.warning(f"send_notification_async called with empty telegram_id")
+        logger.warning("send_notification_async called with empty telegram_id")
         return False
     
     if not Config.TELEGRAM_BOT_TOKEN:
@@ -22,16 +37,7 @@ async def send_notification_async(telegram_id, title, message, notification_type
     try:
         bot = Bot(token=Config.TELEGRAM_BOT_TOKEN)
         
-        emoji_map = {
-            'application_approved': '✅',
-            'application_rejected': '❌',
-            'new_response': '👋',
-            'response_accepted': '👍',
-            'application_resolved': '🎉',
-            'rating_received': '⭐'
-        }
-        
-        emoji = emoji_map.get(notification_type, '🔔')
+        emoji = EMOJI.get(notification_type, '🔔')
         text = f"{emoji} <b>{escape(str(title))}</b>\n\n{escape(str(message))}"
         
         if isinstance(reply_markup, list):
@@ -62,7 +68,7 @@ def send_notification(telegram_id, title, message, notification_type=None, reply
     Запускает асинхронную функцию в отдельном потоке с новым event loop.
     """
     if not Config.TELEGRAM_BOT_TOKEN or not telegram_id:
-        logger.warning(f"send_notification called with empty telegram_id")
+        logger.warning("send_notification called with empty telegram_id")
         return False
     
     def run_in_thread():

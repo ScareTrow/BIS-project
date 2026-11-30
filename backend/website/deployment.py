@@ -64,6 +64,14 @@ def register_deployment(app):
         if not success:
             raise click.ClickException('Telegram webhook registration failed; check the bot configuration.')
         click.echo('Telegram webhook registered.')
+        from backend.telegram_bot.handlers.help import BOT_COMMANDS
+        try:
+            # The menu is a convenience: a failure here must not stop the deploy.
+            menu = requests.post(f'https://api.telegram.org/bot{token}/setMyCommands', timeout=20,
+                json={'commands': [{'command': name, 'description': text} for name, text in BOT_COMMANDS]})
+            click.echo('Telegram command menu updated.' if menu.ok else 'Telegram command menu was not updated.')
+        except requests.RequestException:
+            click.echo('Telegram command menu was not updated.')
 
     from backend.telegram_bot.webhook import register_webhook
     register_webhook(app)
