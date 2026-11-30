@@ -89,12 +89,11 @@ function PeriodTabs({ period, onChange, counts }: { period: Period; onChange: (p
   </div>;
 }
 
-/** Shared frame of the three profile tabs: Current / History switch, optional action, compact list. */
-function Section<T>({ items, isCurrent, action, empty, render }: {
+/** Shared frame of the three profile tabs: action button first; the Current / History list only once there is anything. */
+function Section<T>({ items, isCurrent, action, render }: {
   items: T[] | null;
   isCurrent: (item: T) => boolean;
-  action?: ReactNode;
-  empty?: ReactNode;
+  action: ReactNode;
   render: (item: T) => ReactNode;
 }) {
   const [period, setPeriod] = useState<Period>('current');
@@ -102,23 +101,20 @@ function Section<T>({ items, isCurrent, action, empty, render }: {
   const current = items.filter(isCurrent);
   const history = items.filter(item => !isCurrent(item));
   const shown = period === 'current' ? current : history;
-  // An empty "current" list already links to the same action in its text.
-  const showAction = !(period === 'current' && !shown.length && empty);
   return <div className="space-y-3">
-    <div className="flex flex-wrap items-center justify-between gap-2">
+    <div>{action}</div>
+    {items.length > 0 && <>
       <PeriodTabs period={period} onChange={setPeriod} counts={[current.length, history.length]} />
-      {showAction && action}
-    </div>
-    {shown.length
-      ? <ul className="divide-y divide-gray-100 overflow-hidden rounded-lg border border-gray-200">{shown.map(render)}</ul>
-      : period === 'current' ? empty : <p className="text-sm text-gray-600">История пока пуста.</p>}
+      {shown.length
+        ? <ul className="divide-y divide-gray-100 overflow-hidden rounded-lg border border-gray-200">{shown.map(render)}</ul>
+        : <p className="text-sm text-gray-600">{period === 'current' ? 'Сейчас ничего нет.' : 'История пока пуста.'}</p>}
+    </>}
   </div>;
 }
 
 export function MyRequests({ items }: { items: Application[] | null }) {
   return <Section items={items} isCurrent={app => isCurrentRequest(app.status)}
     action={<Link href="/applications/new" className={buttonClassName({ size: 'sm' })}>Создать заявку</Link>}
-    empty={<p className="text-gray-600">Заявок пока нет. <Link href="/applications/new" className="text-primary underline">Создать заявку</Link></p>}
     render={app => <li key={app.id}>
       <ApplicationRow application={app} status={<Status label={REQUEST_STATUS[app.status]?.label || app.status} tone={REQUEST_TONE[app.status] || 'neutral'} />} />
     </li>} />;
@@ -126,7 +122,7 @@ export function MyRequests({ items }: { items: Application[] | null }) {
 
 export function MyResponses({ items }: { items: ResponseEntry[] | null }) {
   return <Section items={items} isCurrent={isCurrentResponse}
-    empty={<p className="text-gray-600">Вы ещё не откликались. <Link href="/" className="text-primary underline">Найти заявки рядом</Link></p>}
+    action={<Link href="/" className={buttonClassName({ size: 'sm' })}>Найти заявки рядом</Link>}
     render={({ response, application }) => <li key={response.id}>
       <ApplicationRow application={application} status={<Status label={RESPONSE_STATUS[response.status]} tone={RESPONSE_TONE[response.status] || 'neutral'} />} />
     </li>} />;
