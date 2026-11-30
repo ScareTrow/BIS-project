@@ -118,3 +118,30 @@ async def test_start_greets_linked_user(app, linked):
         message = chat_message(100, '/start')
         await start.cmd_start(message)
         assert 'Привет, Тест Автор' in message.answer.call_args.args[0]
+
+
+@pytest.mark.asyncio
+async def test_live_location_keeps_alert_point_current(app, test_user):
+    from backend.telegram_bot.handlers import common
+    with app.app_context():
+        account = db.session.get(User, test_user.id)
+        account.telegram_id = '300'
+        db.session.commit()
+
+    def live(lat, lon):
+        return SimpleNamespace(from_user=SimpleNamespace(id=300), location=SimpleNamespace(latitude=lat, longitude=lon))
+
+    with app.app_context():
+        # Geolocation disabled on the site: live updates are ignored.
+        await common.update_live_location(live(43.25, 76.95))
+        assert db.session.get(User, test_user.id).latitude is None
+        account = db.session.get(User, test_user.id)
+        account.latitude, account.longitude = 43.2, 76.9
+        db.session.commit()
+        await common.update_live_location(live(43.2001, 76.9001))  # ~14 m: jitter, skipped
+        db.session.expire_all()
+        assert db.session.get(User, test_user.id).latitude == 43.2
+        await common.update_live_location(live(43.25, 76.95))
+        db.session.expire_all()
+        account = db.session.get(User, test_user.id)
+        assert (account.latitude, account.longitude) == (43.25, 76.95)

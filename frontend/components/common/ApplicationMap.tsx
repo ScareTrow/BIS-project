@@ -11,6 +11,7 @@ import LeafletIconFix from './LeafletIconFix';
 import CurrentLocationMarker from './CurrentLocationMarker';
 import { useCurrentLocation, type MapPosition } from './CurrentLocationControl';
 import FlyToPoint from './FlyToPoint';
+import { useGeo } from '@/lib/geo';
 import MapLocateButton from '@/components/home/MapLocateButton';
 
 interface ApplicationMapProps {
@@ -60,7 +61,8 @@ if (typeof window !== 'undefined') {
 export default function ApplicationMap({ center, onLocationSelect, selected = true, userPosition }: ApplicationMapProps) {
   const markerRef = useRef<L.Marker>(null);
   const location = useCurrentLocation();
-  const ownPosition = userPosition || location.fix?.point;
+  const shared = useGeo(state => state.position);
+  const ownPosition = userPosition || location.fix?.point || shared;
 
   useEffect(() => {
     // Дополнительная инициализация на случай, если глобальная не сработала

@@ -1,55 +1,78 @@
 'use client';
 
+import { MapPin } from 'lucide-react';
 import { useState } from 'react';
-import AddressPicker from '@/components/common/AddressPicker';
 import { Button } from '@/components/ui/Button';
-import { apiClient, errorText, LocationPoint } from '@/lib/api';
+import { apiClient, errorText } from '@/lib/api';
+import { deviceChoice, setDeviceChoice, useGeo } from '@/lib/geo';
 import { useStore } from '@/lib/store';
 
-/** Optional, one-off point for "help needed within 10 km" Telegram notices. No background tracking. */
+const DENIED = 'Включите геолокацию, чтобы получать уведомления о новых заявках поблизости через Telegram.';
+
+/** Turns location sharing on or off; GeoTracker keeps the point current while the site is open. */
 export default function VolunteerLocation() {
   const { user, setUser } = useStore();
-  const [point, setPoint] = useState<LocationPoint | null>(null);
-  const [editing, setEditing] = useState(false);
+  const { status, set, bump } = useGeo();
   const [busy, setBusy] = useState(false);
-  const [message, setMessage] = useState('');
+  const [message, setMessage] = useState<{ text: string; error?: boolean } | null>(null);
+  const denied = status === 'denied';
+  const enabled = Boolean(user?.has_location) && !denied && deviceChoice() !== 'off';
 
-  async function save() {
-    if (!point) { setMessage('Выберите точку на карте'); return; }
+  function enable() {
+    setMessage(null);
+    if (!navigator.geolocation) { setMessage({ text: DENIED, error: true }); return; }
     setBusy(true);
-    try {
-      const { user: fresh } = await apiClient.saveLocation(point.latitude, point.longitude);
-      setUser({ ...fresh, is_authenticated: true });
-      setEditing(false);
-      setMessage('Местоположение сохранено');
-    } catch (error) { setMessage(errorText(error)); }
-    finally { setBusy(false); }
+    navigator.geolocation.getCurrentPosition(async ({ coords }) => {
+      try {
+        const { user: fresh } = await apiClient.saveLocation(coords.latitude, coords.longitude);
+        setDeviceChoice('on');
+        set({ position: [coords.latitude, coords.longitude], status: 'on' });
+        setUser({ ...fresh, is_authenticated: true });
+        bump();
+      } catch (error) { setMessage({ text: errorText(error), error: true }); }
+      finally { setBusy(false); }
+    }, error => {
+      setBusy(false);
+      if (error.code === error.PERMISSION_DENIED) set({ position: null, status: 'denied' });
+      else setMessage({ text: 'Не удалось определить местоположение. Попробуйте ещё раз.', error: true });
+    }, { enableHighAccuracy: true, timeout: 15000, maximumAge: 0 });
   }
 
-  async function clear() {
+  async function disable() {
     setBusy(true);
+    setMessage(null);
     try {
       const { user: fresh } = await apiClient.clearLocation();
+      setDeviceChoice('off');
+      set({ position: null, status: 'off' });
       setUser({ ...fresh, is_authenticated: true });
-      setMessage('Местоположение удалено, оповещения о заявках рядом отключены');
-    } catch (error) { setMessage(errorText(error)); }
+      bump();
+    } catch (error) { setMessage({ text: errorText(error), error: true }); }
     finally { setBusy(false); }
   }
 
   return <div className="space-y-3">
     <p className="text-sm text-gray-700">
-      Если сохранить точку и привязать Telegram, бот будет сообщать о новых заявках в радиусе 10 км.
-      Точка никому не показывается, её можно изменить или удалить в любой момент.
+      Разрешите доступ к геолокации, чтобы получать уведомления о новых заявках в радиусе 10 км от вас.
     </p>
-    <p className="text-sm font-medium">{user?.has_location ? 'Местоположение сохранено' : 'Местоположение не указано'}</p>
-    <div className="flex flex-wrap gap-2">
-      <Button variant="secondary" size="sm" disabled={busy} onClick={() => setEditing(true)}>{user?.has_location ? 'Изменить' : 'Указать местоположение'}</Button>
-      {user?.has_location && <Button variant="ghost" size="sm" busy={busy} onClick={clear}>Удалить</Button>}
-    </div>
-    {editing && <>
-      <AddressPicker title="Где вы готовы помогать" value={point} onChange={setPoint} allowCurrentLocation />
-      <Button busy={busy} disabled={!point} onClick={save}>Сохранить местоположение</Button>
-    </>}
-    {message && <p role="status" className="text-sm">{message}</p>}
+    {enabled
+      ? <div className="flex flex-wrap items-center gap-3">
+          <p role="status" className="inline-flex items-center gap-1.5 text-sm font-medium text-green-700">
+            <MapPin className="h-4 w-4" aria-hidden="true" />Геолокация включена
+          </p>
+          <Button variant="ghost" size="sm" busy={busy} onClick={disable}>Отключить геолокацию</Button>
+        </div>
+      : <>
+          {denied && <p role="alert" className="text-sm text-amber-900">{DENIED}</p>}
+          <Button variant="secondary" size="sm" busy={busy} onClick={enable}>
+            <MapPin className="h-4 w-4" aria-hidden="true" />Включить геолокацию
+          </Button>
+        </>}
+    {enabled && !user?.telegram_linked && <p className="text-sm text-gray-600">Уведомления приходят в Telegram — привяжите его в блоке выше.</p>}
+    {enabled && user?.telegram_linked && <p className="text-xs text-gray-500">
+      Пока сайт открыт, точка обновляется при перемещении. Чтобы она обновлялась и с закрытым сайтом, отправьте боту /location
+      и выберите «Транслировать геопозицию».
+    </p>}
+    {message && <p role={message.error ? 'alert' : 'status'} className={`text-sm ${message.error ? 'text-danger-dark' : ''}`}>{message.text}</p>}
   </div>;
 }

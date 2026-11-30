@@ -52,7 +52,9 @@ def create_dispatcher(storage=None):
             return
         await state.clear()
         await state.set_state(ApplicationStates.waiting_volunteer_location)
-        await message.answer('Отправьте свою геолокацию для оповещений о заявках в радиусе 10 км. Точка не будет показана в публичном профиле.')
+        await message.answer('Отправьте свою геолокацию (📎 → Геопозиция), чтобы получать новые заявки в радиусе 10 км. '
+                             'Выберите «Транслировать геопозицию» — тогда точка будет обновляться, пока вы перемещаетесь. '
+                             'Она никому не показывается.')
 
     dp.message.register(create.cmd_create, F.text == "📝 Создать заявку")
     dp.message.register(sos.cmd_sos, F.text == "🚨 SOS - Экстренная помощь")
@@ -69,6 +71,7 @@ def create_dispatcher(storage=None):
     )
     dp.message.register(common.process_photo, ApplicationStates.waiting_photo)
     dp.message.register(common.save_volunteer_location, ApplicationStates.waiting_volunteer_location, F.location)
+    dp.edited_message.register(common.update_live_location, F.location)
     dp.message.register(
         common.process_location,
         ApplicationStates.waiting_location,
