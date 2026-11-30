@@ -133,6 +133,7 @@ export const apiClient = {
   reverseLocation: (latitude: number, longitude: number) => post<LocationPoint>('/locations/reverse', { latitude, longitude }),
   getTelegramBotInfo: () => get<{ bot_url?: string; username?: string }>('/telegram-bot-info'),
   createTelegramLink: () => post<{ bot_url: string; expires_in: number }>('/telegram/link'),
+  unlinkTelegram: () => http.delete<{ user: User }>('/telegram/link').then(r => r.data),
 
   // moderation
   adminCounts: () => get<{ pending: number; unreviewed_sos: number }>('/admin/counts'),

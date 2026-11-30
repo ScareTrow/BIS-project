@@ -1,5 +1,6 @@
 'use client';
 
+import Avatar from '@/components/profile/Avatar';
 import { PageContainer } from '@/components/ui/PageContainer';
 import { StarRating } from '@/components/ui/StarRating';
 import { apiClient, type PublicProfile } from '@/lib/api';
@@ -18,9 +19,7 @@ export default function UserProfilePage() {
   if (!profile) return <p className="container mx-auto p-6">Загрузка…</p>;
   return <PageContainer width="content">
     <header className="card flex flex-wrap items-center gap-4">
-      {profile.avatar
-        ? <img src={`/api/uploads/${profile.avatar}`} alt="" className="h-20 w-20 rounded-full border object-cover" />
-        : <span className="grid h-20 w-20 place-items-center rounded-full bg-blue-100 text-3xl font-bold text-blue-700">{profile.first_name[0]}</span>}
+      <Avatar src={profile.avatar ? `/api/uploads/${profile.avatar}` : null} name={fullName(profile)} />
       <div className="space-y-1">
         <h1 className="text-2xl font-bold">{fullName(profile)}</h1>
         {profile.city && <p className="text-gray-600">{profile.city}</p>}

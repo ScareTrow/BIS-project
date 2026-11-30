@@ -15,6 +15,7 @@ afterEach(() => useStore.getState().setUser(null));
 test('guests see the map and a login link, without news or a language menu', () => {
   render(<Header />);
   expect(screen.getByRole('link', { name: 'Карта и заявки' })).toBeInTheDocument();
+  expect(screen.getAllByRole('link', { name: 'О проекте' })[0]).toHaveAttribute('href', '/about');
   expect(screen.getAllByRole('link', { name: 'Войти' }).length).toBeGreaterThan(0);
   expect(screen.queryByText('Новости')).not.toBeInTheDocument();
   expect(screen.queryByRole('button', { name: 'Язык' })).not.toBeInTheDocument();

@@ -83,7 +83,7 @@ function Home() {
       </div>
       <div className="flex flex-wrap gap-3">
         <Link href={user?.is_authenticated ? '/applications/new' : loginFirst('/applications/new')} className={buttonClassName()}>
-          <HandHeart aria-hidden="true" className="h-4 w-4" />Попросить помощь
+          <HandHeart aria-hidden="true" className="h-4 w-4" />Создать заявку
         </Link>
         <Link href={user?.is_authenticated ? '/resources/new' : loginFirst('/resources/new')} className={buttonClassName({ variant: 'secondary' })}>
           <PackageOpen aria-hidden="true" className="h-4 w-4" />Предложить ресурс
