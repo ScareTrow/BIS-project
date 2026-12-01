@@ -145,3 +145,68 @@ async def test_live_location_keeps_alert_point_current(app, test_user):
         db.session.expire_all()
         account = db.session.get(User, test_user.id)
         assert (account.latitude, account.longitude) == (43.25, 76.95)
+
+
+class FakeBot:
+    async def get_file(self, file_id):
+        return SimpleNamespace(file_size=100, file_path='x')
+
+    async def download_file(self, path, destination):
+        from backend.tests.conftest import png_bytes
+        destination.write(png_bytes())
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize('kind,urgent', [('need', True), ('offer', False)])
+async def test_create_ad_in_telegram(app, test_user, kind, urgent):
+    from backend.telegram_bot.handlers import common
+    from backend.telegram_bot.states import ApplicationStates
+    with app.app_context():
+        db.session.get(User, test_user.id).telegram_id = '100'
+        db.session.commit()
+    state = FakeState()
+    await state.set_data(dict(kind=kind, category='food', description='Нужны продукты для соседки',
+                              photo_file_id='f', photo_filename='p.png'))
+    message = chat_message(100)
+    message.location = SimpleNamespace(latitude=43.22, longitude=76.85)
+    message.bot = FakeBot()
+    with app.app_context():
+        await common.process_location(message, state)
+        if kind == 'need':
+            assert state.state == ApplicationStates.waiting_urgency.state
+            choice = SimpleNamespace(data='urg:1', from_user=SimpleNamespace(id=100), answer=AsyncMock(),
+                                     bot=FakeBot(), message=SimpleNamespace(answer=AsyncMock()))
+            await common.select_urgency(choice, state)
+            reply = choice.message.answer.call_args.args[0]
+        else:
+            reply = message.answer.call_args.args[0]
+        db.session.expire_all()
+        created = Application.query.one()
+        assert (created.kind, created.priority == 'high', created.created_via) == (kind, urgent, 'telegram')
+        assert created.status == ('open' if urgent else 'pending')
+        assert ('опубликована' in reply) is urgent
+
+
+@pytest.mark.asyncio
+async def test_offer_reservation_managed_in_telegram(app, test_user, helper_user, moderator_user):
+    from backend.tests.conftest import create_offer
+    with app.app_context():
+        db.session.get(User, test_user.id).telegram_id = '100'
+        db.session.commit()
+    ref = create_offer(login(app, test_user)).json['public_id']
+    login(app, moderator_user).post(f'/api/admin/applications/{ref}/approve')
+    login(app, helper_user).post(f'/api/applications/{ref}/reserve')
+    state = FakeState()
+    with app.app_context():
+        app_id, response_id = Application.query.one().id, ApplicationResponse.query.one().id
+        manage = callback(100, f'manage:{app_id}')
+        await rating.handle_request_action(manage, state)
+        text = manage.message.edit_text.call_args.args[0]
+        assert 'Забронировал(а): Помощник, +77007654321' in text
+        await rating.handle_request_action(callback(100, f'exclude:{response_id}'), state)
+        db.session.expire_all()
+        assert db.session.get(Application, app_id).status == 'open'
+        await rating.handle_request_action(callback(100, f'keep:{app_id}'), state)
+        await rating.handle_request_action(callback(100, f'cancel:{app_id}'), state)
+        db.session.expire_all()
+        assert db.session.get(Application, app_id).status == 'cancelled'

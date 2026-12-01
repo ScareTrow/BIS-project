@@ -1,4 +1,4 @@
-"""The one place that decides what may happen to a request and its responses.
+"""The one place that decides what may happen to an ad («Нужна помощь» / «Предлагаю помощь») and its responses.
 
 Both the website API and the Telegram bot call these functions, so the rules
 cannot drift apart. Every rule is a row in a transition table:
@@ -19,7 +19,7 @@ from werkzeug.exceptions import BadRequest, Conflict, Forbidden, NotFound, TooMa
 
 from . import db
 from .models import (
-    Application, ApplicationCategory, ApplicationMedia, ApplicationResponse, CATEGORY_NAMES,
+    Application, ApplicationCategory, ApplicationMedia, ApplicationResponse, CATEGORY_NAMES, Kind,
     Priority, Rating, RequestStatus as S, ResponseStatus as R, User,
 )
 from .notifications import create_notification
@@ -27,18 +27,21 @@ from .storage import save_upload
 from .validation import coordinates, validate_photos
 
 NEARBY_RADIUS_KM = 10
-SOS_PER_HOUR = 3
-REQUESTS_PER_HOUR = 5
+URGENT_PER_HOUR = 3
+ADS_PER_HOUR = 5
 DESCRIPTION_MIN, DESCRIPTION_MAX = 10, 1000
+MAX_HELPERS = 50
 
 AUTHOR, MODERATOR = 'author', 'moderator'
 
 # action: (from statuses, to status, actor)
 REQUEST_TRANSITIONS = {
     'approve': ({S.PENDING}, S.OPEN, MODERATOR),
-    'reject': ({S.PENDING, S.OPEN}, S.REJECTED, MODERATOR),
-    'complete': ({S.OPEN}, S.COMPLETED, AUTHOR),
-    'cancel': ({S.PENDING, S.OPEN}, S.CANCELLED, AUTHOR),
+    'reject': ({S.PENDING, S.OPEN, S.IN_PROGRESS}, S.REJECTED, MODERATOR),
+    'close_recruitment': ({S.OPEN}, S.IN_PROGRESS, AUTHOR),    # «Завершить набор», requests only
+    'reopen': ({S.IN_PROGRESS}, S.OPEN, AUTHOR),               # «Возобновить набор», requests only
+    'complete': ({S.OPEN, S.IN_PROGRESS}, S.COMPLETED, AUTHOR),
+    'cancel': ({S.PENDING, S.OPEN, S.IN_PROGRESS}, S.CANCELLED, AUTHOR),
 }
 
 HELPER = 'helper'
@@ -46,14 +49,19 @@ RESPONSE_TRANSITIONS = {
     'accept': ({R.PENDING}, R.ACCEPTED, AUTHOR),
     'decline': ({R.PENDING}, R.DECLINED, AUTHOR),
     'withdraw': ({R.PENDING, R.ACCEPTED}, R.WITHDRAWN, HELPER),
+    'exclude': ({R.ACCEPTED}, R.EXCLUDED, AUTHOR),
 }
 
-# What happens to live responses when the request reaches a final status.
+# What happens to live responses when the ad reaches a final status.
 CLOSING_RESPONSES = {
     S.COMPLETED: {R.ACCEPTED: R.COMPLETED, R.PENDING: R.CANCELLED},
     S.CANCELLED: {R.ACCEPTED: R.CANCELLED, R.PENDING: R.CANCELLED},
     S.REJECTED: {R.ACCEPTED: R.CANCELLED, R.PENDING: R.CANCELLED},
 }
+
+# Relevance reminders, hours since publication or the author's last confirmation.
+OPEN_REMINDERS = ((1, 6), (2, 24), (3, 48), (4, 72))     # 3: «скроем через сутки», 4: hide
+WORK_REMINDERS = ((1, 6), (2, 24))
 
 
 def now():
@@ -64,21 +72,57 @@ def is_moderator(user):
     return bool(user and getattr(user, 'is_authenticated', True) and (user.isAdmin or user.is_super_admin))
 
 
+def is_offer(application):
+    return application.kind == Kind.OFFER
+
+
+def is_urgent(application):
+    return application.kind == Kind.NEED and (application.priority == Priority.HIGH or application.is_sos)
+
+
+def is_public(application):
+    """Listed in the feed and on the map: open and not hidden as stale."""
+    return application.status == S.OPEN and application.hidden_at is None
+
+
+def unreviewed(application):
+    """An urgent request that went public before a moderator saw it."""
+    return application.moderated_at is None and application.status in S.LIVE
+
+
 def category_name(application):
     return CATEGORY_NAMES[application.category.value]
 
 
+def title(application):
+    return f'{"Предложение" if is_offer(application) else "Заявка"} «{category_name(application)}»'
+
+
 def link(application):
     from flask import current_app
-    return f"{current_app.config.get('WEB_APP_URL', '').rstrip('/')}/applications/{application.public_id}"
+    return f"{current_app.config.get('WEB_APP_URL', '').rstrip('/')}/?ad={application.public_id}"
 
 
 def open_button(application):
     url = link(application)
     host = url.split('//', 1)[-1].split('/', 1)[0].split(':', 1)[0]
     if url.startswith(('http://', 'https://')) and host not in ('', 'localhost', '127.0.0.1'):
-        return [{'text': '🔗 Открыть заявку', 'url': url}]
+        return [{'text': '🔗 Открыть объявление', 'url': url}]
     return []
+
+
+def accepted(application):
+    return [r for r in application.responses if r.status == R.ACCEPTED]
+
+
+def holder(application):
+    """The recipient who reserved an offer."""
+    return next(iter(accepted(application)), None)
+
+
+def restart_clock(application):
+    application.confirmed_at = now()
+    application.reminder_stage = 0
 
 
 # ---------------------------------------------------------------- validation
@@ -130,33 +174,61 @@ def active_user(user_id):
 
 # ---------------------------------------------------------------- creation
 
-def create_request(user_id, *, category, description, latitude, longitude, photos,
-                   address=None, city=None, contact_consent=False, sos=False, via='web'):
-    """Create a request. SOS is published at once (TSIS US-10); others wait for moderation."""
+def parse_kind(value):
+    value = value or Kind.NEED
+    if value not in Kind.ALL:
+        raise BadRequest('Тип объявления: «Нужна помощь» или «Предлагаю помощь»')
+    return value
+
+
+def parse_helpers(value, minimum=1):
+    try:
+        number = int(value if value not in (None, '') else 1)
+    except (TypeError, ValueError):
+        raise BadRequest('Количество помощников: целое число') from None
+    if not minimum <= number <= MAX_HELPERS:
+        raise BadRequest(f'Количество помощников: от {minimum} до {MAX_HELPERS}')
+    return number
+
+
+def create_request(user_id, *, category, description, latitude, longitude, photos, kind=Kind.NEED,
+                   address=None, city=None, helpers_needed=1, urgent=False, client_token=None,
+                   contact_consent=False, via='web'):
+    """Create an ad. Urgent requests go public at once and wait for review; everything else is premoderated."""
     user = active_user(user_id)
+    kind = parse_kind(kind)
+    token = (client_token or '').strip()[:64] or None
+    if token:
+        existing = Application.query.filter_by(client_token=token).first()
+        if existing is not None:
+            if existing.user_id != user.id:
+                raise Conflict('Повторите отправку')
+            return existing
     latitude, longitude = parse_point(latitude, longitude)
-    if sos:
-        description = clean_text(description, 'Описание', 0, DESCRIPTION_MAX, required=False) or 'SOS — экстренная ситуация'
-        category = ApplicationCategory.HEALTH
-    else:
-        description = clean_text(description, 'Описание', DESCRIPTION_MIN, DESCRIPTION_MAX)
-        category = parse_category(category)
+    description = clean_text(description, 'Описание', DESCRIPTION_MIN, DESCRIPTION_MAX)
+    category = parse_category(category)
     validate_photos(photos)
+    if kind == Kind.OFFER:
+        helpers_needed, urgent = 1, False
+    else:
+        helpers_needed, urgent = parse_helpers(helpers_needed), bool(urgent)
     hour_ago = now() - timedelta(hours=1)
-    recent = Application.query.filter(Application.user_id == user.id, Application.date > hour_ago,
-                                      Application.is_sos.is_(sos)).count()
-    if sos and recent >= SOS_PER_HOUR:
-        raise TooManyRequests('Не более 3 SOS за час')
-    if not sos and recent >= REQUESTS_PER_HOUR:
-        raise TooManyRequests('Не более 5 заявок за час')
+    recent = Application.query.filter(Application.user_id == user.id, Application.date > hour_ago)
+    if urgent and recent.filter(Application.priority == Priority.HIGH).count() >= URGENT_PER_HOUR:
+        raise TooManyRequests('Не более 3 срочных заявок за час')
+    if not urgent and recent.filter(Application.priority == Priority.NORMAL).count() >= ADS_PER_HOUR:
+        raise TooManyRequests('Не более 5 объявлений за час')
 
     application = Application(
-        user_id=user.id, category=category, description=description,
+        user_id=user.id, kind=kind, category=category, description=description,
         latitude=latitude, longitude=longitude, address=(address or '').strip()[:1000] or None,
         city=city or user.city, contact_consent=bool(contact_consent), created_via=via,
-        is_sos=sos, status=S.OPEN if sos else S.PENDING,
-        priority=Priority.HIGH if sos else Priority.NORMAL,
+        is_sos=False, status=S.OPEN if urgent else S.PENDING, helpers_needed=helpers_needed,
+        priority=Priority.HIGH if urgent else Priority.NORMAL, client_token=token,
     )
+    if urgent:
+        application.published_at = now()
+        restart_clock(application)
     db.session.add(application)
     db.session.flush()
     for photo in photos:
@@ -165,7 +237,7 @@ def create_request(user_id, *, category, description, latitude, longitude, photo
         content_type = 'image/png' if extension == '.png' else 'image/jpeg'
         save_upload(photo, filename, content_type)
         db.session.add(ApplicationMedia(application_id=application.id, file_path=filename, file_type=content_type))
-    if sos:
+    if urgent:
         notify_nearby(application)
     return application
 
@@ -173,9 +245,9 @@ def create_request(user_id, *, category, description, latitude, longitude, photo
 # ---------------------------------------------------------------- locking / lookup
 
 def locked_request(app_id):
-    application = Application.query.filter_by(id=app_id).with_for_update().first()
+    application = Application.query.filter_by(id=app_id).with_for_update().populate_existing().first()
     if application is None:
-        raise NotFound('Заявка не найдена')
+        raise NotFound('Объявление больше недоступно')
     return application
 
 
@@ -186,28 +258,52 @@ def request_response(application, response_id):
     return response
 
 
-# ---------------------------------------------------------------- request transitions
+# ---------------------------------------------------------------- what a user may do
 
 def allowed_actions(application, user):
     """Actions the UI may offer this user; the server re-checks each one."""
     if not user or not getattr(user, 'is_authenticated', False):
         return []
     actions = []
+    own = user.id == application.user_id
     for action, (sources, _target, actor) in REQUEST_TRANSITIONS.items():
         if application.status not in sources:
             continue
-        if actor == AUTHOR and user.id == application.user_id:
+        if actor == AUTHOR and own and _author_may(application, action):
             actions.append(action)
         if actor == MODERATOR and is_moderator(user):
             actions.append(action)
-    if is_moderator(user) and application.is_sos and application.status == S.OPEN and application.moderated_at is None:
-        actions.append('confirm_sos')
+    if own and application.status == S.OPEN and not is_offer(application) and application.hidden_at is None:
+        actions.append('set_helpers')
+    if own and application.status in S.LIVE and application.hidden_at is None:
+        actions.append('confirm')
+    if own and application.hidden_at is not None and application.status == S.OPEN:
+        actions.append('restore')
+    if is_moderator(user) and unreviewed(application) and application.status != S.PENDING:
+        actions.append('approve')
     if is_moderator(user) and application.status not in S.FINAL:
-        actions.extend(['set_priority', 'mark_false'])
+        actions.append('mark_false')
     if can_respond(application, user):
-        actions.append('respond')
+        actions.append('reserve' if is_offer(application) else 'respond')
+    if not own and application.status not in S.FINAL:
+        actions.append('report')
     return actions
 
+
+def _author_may(application, action):
+    offer = is_offer(application)
+    if action in ('close_recruitment', 'reopen'):
+        if offer:
+            return False
+        if action == 'reopen':
+            return len(accepted(application)) < application.helpers_needed
+        return application.hidden_at is None
+    if action == 'complete' and offer:
+        return application.status == S.IN_PROGRESS
+    return True
+
+
+# ---------------------------------------------------------------- ad transitions
 
 def transition(application, action, actor, *, reason=None):
     try:
@@ -215,11 +311,15 @@ def transition(application, action, actor, *, reason=None):
     except KeyError:
         raise BadRequest('Неизвестное действие') from None
     if role == AUTHOR and actor.id != application.user_id:
-        raise Forbidden('Действие доступно только автору заявки')
+        raise Forbidden('Действие доступно только автору объявления')
     if role == MODERATOR and not is_moderator(actor):
         raise Forbidden('Действие доступно только модератору')
     if application.status not in sources:
-        raise Conflict('Заявка уже в другом статусе. Обновите страницу.')
+        raise Conflict('Объявление уже в другом состоянии. Обновите страницу.')
+    if role == AUTHOR and not _author_may(application, action):
+        if action == 'reopen':
+            raise Conflict('Все места уже заняты: увеличьте количество помощников')
+        raise Conflict('Это действие сейчас недоступно')
     if action == 'reject':
         reason = clean_text(reason, 'Причина', 3, 1000)
         application.rejection_reason = reason
@@ -229,6 +329,11 @@ def transition(application, action, actor, *, reason=None):
     if role == MODERATOR:
         application.moderator_id = actor.id
         application.moderated_at = now()
+    if action in ('approve', 'reopen'):
+        application.published_at = application.published_at or now()
+        application.hidden_at = None
+    if action in ('approve', 'reopen', 'close_recruitment'):
+        restart_clock(application)
     if target in S.FINAL:
         application.closed_at = now()
         close_responses(application, target)
@@ -236,31 +341,74 @@ def transition(application, action, actor, *, reason=None):
     return application
 
 
-def confirm_sos(application, actor):
-    """A moderator has looked at an SOS that went live without review."""
+def approve(application, actor):
+    """Publish a premoderated ad, or mark an urgent request that is already public as reviewed."""
     if not is_moderator(actor):
         raise Forbidden('Действие доступно только модератору')
-    if not application.is_sos or application.status != S.OPEN or application.moderated_at is not None:
-        raise Conflict('SOS уже проверен или закрыт')
+    if application.status == S.PENDING:
+        return transition(application, 'approve', actor)
+    if not unreviewed(application):
+        raise Conflict('Объявление уже проверено или закрыто')
     application.moderator_id = actor.id
-    application.moderated_at = now()
+    application.moderated_at = now()   # no second "published" notice
+    return application
 
 
 def mark_false(application, actor, reason=None):
     if application.status in S.FINAL:
-        raise Conflict('Заявка уже закрыта')
+        raise Conflict('Объявление уже закрыто')
     application.is_false_call = True
-    return transition(application, 'reject', actor, reason=reason or 'Ложная заявка')
+    return transition(application, 'reject', actor, reason=reason or 'Ложное объявление')
 
 
-def set_priority(application, actor, priority):
-    if not is_moderator(actor):
-        raise Forbidden('Действие доступно только модератору')
-    if priority not in Priority.ALL:
-        raise BadRequest('Приоритет: normal или high')
-    if application.status in S.FINAL:
-        raise Conflict('Заявка уже закрыта')
-    application.priority = priority
+def require_author(application, actor):
+    if actor.id != application.user_id:
+        raise Forbidden('Действие доступно только автору объявления')
+
+
+def set_helpers(application, actor, number):
+    """Change how many helpers a request needs while recruiting; never below those already accepted."""
+    require_author(application, actor)
+    if is_offer(application):
+        raise Conflict('У предложения всегда один получатель')
+    if application.status != S.OPEN:
+        raise Conflict('Количество можно менять, пока набор открыт')
+    taken = len(accepted(application))
+    number = parse_helpers(number)
+    if number < taken:
+        raise Conflict(f'Уже принято помощников: {taken}. Укажите не меньше.')
+    application.helpers_needed = number
+    if taken >= number:
+        close_recruitment_automatically(application)
+    return application
+
+
+def confirm(application, actor):
+    """«Ещё актуально» / «Ещё в работе»: restarts the reminder countdown."""
+    require_author(application, actor)
+    if application.status not in S.LIVE or application.hidden_at is not None:
+        raise Conflict('Объявление уже закрыто или скрыто')
+    restart_clock(application)
+    return application
+
+
+def restore(application, actor):
+    """Publish again an ad that was hidden as stale; responses and accepted helpers stay."""
+    require_author(application, actor)
+    if application.hidden_at is None or application.status != S.OPEN:
+        raise Conflict('Объявление не скрыто')
+    application.hidden_at = None
+    restart_clock(application)
+    return application
+
+
+def close_recruitment_automatically(application):
+    application.status = S.IN_PROGRESS
+    restart_clock(application)
+    notify(application.user_id, 'Набор завершён',
+           f'{title(application)}: набрано помощников — {application.helpers_needed}. '
+           'Заявка скрыта из ленты, свяжитесь с помощниками. После помощи завершите заявку.',
+           'recruitment_closed', application)
 
 
 def close_responses(application, target):
@@ -271,50 +419,75 @@ def close_responses(application, target):
             continue
         response.status = new_status
         if target == S.COMPLETED and new_status == R.COMPLETED:
-            notify(response.responder_id, 'Заявка завершена',
-                   f'Автор завершил заявку «{category_name(application)}». Спасибо за помощь!',
-                   'application_completed', application)
+            notify(response.responder_id, 'Объявление завершено',
+                   f'{title(application)} завершено автором. Спасибо!', 'application_completed', application)
+        elif target == S.REJECTED:
+            notify(response.responder_id, 'Объявление снято модератором',
+                   f'{title(application)} отклонено модератором, ваш отклик больше не нужен.',
+                   'application_closed', application)
         else:
-            notify(response.responder_id, 'Заявка закрыта',
-                   f'Заявка «{category_name(application)}» закрыта автором или модератором, ваш отклик больше не нужен.',
+            notify(response.responder_id, 'Объявление закрыто',
+                   f'{title(application)} закрыто автором, ваш отклик больше не нужен.',
                    'application_closed', application)
 
 
 def notify_transition(application, action, previous):
-    name = category_name(application)
     if action == 'approve':
-        notify(application.user_id, 'Заявка одобрена',
-               f'Ваша заявка «{name}» прошла проверку и опубликована на карте.', 'application_approved', application)
-        notify_nearby(application)
+        notify(application.user_id, 'Объявление опубликовано',
+               f'{title(application)} прошло проверку и опубликовано в ленте и на карте.',
+               'application_approved', application)
+        if not is_offer(application):
+            notify_nearby(application)
     elif action == 'reject':
-        notify(application.user_id, 'Заявка отклонена',
-               f'Заявка «{name}» отклонена модератором. Причина: {application.rejection_reason}',
+        notify(application.user_id, 'Объявление отклонено',
+               f'{title(application)} отклонено модератором. Причина: {application.rejection_reason}',
                'application_rejected', application)
 
 
-def notify(user_id, title, message, kind, application, buttons=None, related_user_id=None):
+def notify(user_id, title_text, message, kind, application, buttons=None, related_user_id=None):
     rows = list(buttons or [])
     link_row = open_button(application)
     if link_row:
         rows.append(link_row)
-    create_notification(user_id, title, message, kind, application.id, related_user_id=related_user_id,
+    create_notification(user_id, title_text, message, kind, application.id, related_user_id=related_user_id,
                         telegram_buttons=rows or None)
 
 
-# ---------------------------------------------------------------- responses
+# ---------------------------------------------------------------- responses and reservations
 
 def can_respond(application, user):
-    return (application.status == S.OPEN and user.id != application.user_id
-            and not any(r.responder_id == user.id for r in application.responses))
+    if not is_public(application) or user.id == application.user_id:
+        return False
+    mine = next((r for r in application.responses if r.responder_id == user.id), None)
+    return mine is None or (is_offer(application) and mine.status == R.WITHDRAWN)
 
 
 def respond(application, user_id):
+    """«Откликнуться» on a request, or «Получить помощь»: reserve an offer for yourself."""
     helper = active_user(user_id)
     if application.user_id == helper.id:
-        raise Forbidden('Нельзя откликнуться на свою заявку')
-    if application.status != S.OPEN:
-        raise Conflict('Заявка не принимает отклики')
-    if ApplicationResponse.query.filter_by(application_id=application.id, responder_id=helper.id).first():
+        raise Forbidden('Нельзя откликнуться на своё объявление')
+    if not is_public(application):
+        raise Conflict('Объявление больше недоступно' if not is_offer(application)
+                       else 'Предложение уже забронировали или сняли')
+    existing = ApplicationResponse.query.filter_by(application_id=application.id, responder_id=helper.id).first()
+    if is_offer(application):
+        if existing is not None and existing.status != R.WITHDRAWN:
+            raise Conflict('Вы уже бронировали это предложение')
+        if accepted(application):
+            raise Conflict('Предложение уже забронировали')
+        response = existing or ApplicationResponse(application_id=application.id, responder_id=helper.id)
+        response.status = R.ACCEPTED
+        db.session.add(response)
+        db.session.flush()
+        application.status = S.IN_PROGRESS
+        restart_clock(application)
+        notify(application.user_id, 'Предложение забронировано',
+               f'{helper.full_name} хочет получить помощь по объявлению «{category_name(application)}». '
+               'Контакты получателя доступны в объявлении. Договоритесь и закройте объявление.',
+               'offer_reserved', application, related_user_id=helper.id)
+        return response
+    if existing is not None:
         raise Conflict('Вы уже откликались на эту заявку')
     response = ApplicationResponse(application_id=application.id, responder_id=helper.id, status=R.PENDING)
     db.session.add(response)
@@ -333,26 +506,63 @@ def decide(application, response, action, actor):
     except KeyError:
         raise BadRequest('Неизвестное действие') from None
     if role == AUTHOR and actor.id != application.user_id:
-        raise Forbidden('Управлять откликами может только автор заявки')
+        raise Forbidden('Управлять откликами может только автор объявления')
     if role == HELPER and actor.id != response.responder_id:
-        raise Forbidden('Отказаться может только сам помощник')
-    if application.status != S.OPEN:
-        raise Conflict('Заявка уже закрыта')
+        raise Forbidden('Отказаться может только сам участник')
+    if application.status not in S.LIVE:
+        raise Conflict('Объявление уже закрыто')
     if response.status not in sources:
         raise Conflict('Отклик уже обработан')
+    offer = is_offer(application)
+    if action == 'accept':
+        if offer:
+            raise Conflict('Предложение бронируется без подтверждения')
+        if application.status != S.OPEN:
+            raise Conflict('Набор закрыт. Возобновите набор, чтобы принять помощника.')
+        if len(accepted(application)) >= application.helpers_needed:
+            raise Conflict('Все места уже заняты')
+    was_accepted = response.status == R.ACCEPTED
     response.status = target
     name = category_name(application)
     if action == 'accept':
         notify(response.responder_id, 'Отклик принят',
                f'Автор заявки «{name}» принял вашу помощь. Контакты автора доступны в заявке.',
                'response_accepted', application)
+        if len(accepted(application)) >= application.helpers_needed:
+            close_recruitment_automatically(application)
     elif action == 'decline':
         notify(response.responder_id, 'Отклик отклонён',
                f'Автор заявки «{name}» отклонил ваш отклик.', 'response_declined', application)
+    elif offer:
+        # A released or cancelled reservation puts the offer back in the feed, without new moderation.
+        if application.status == S.IN_PROGRESS:
+            application.status = S.OPEN
+            restart_clock(application)
+        if action == 'withdraw':
+            notify(application.user_id, 'Бронь отменена',
+                   f'{response.responder.full_name} отказался от предложения «{name}». Оно снова доступно всем.',
+                   'reservation_released', application, related_user_id=response.responder_id)
+        else:
+            notify(response.responder_id, 'Бронь отменена',
+                   f'Автор предложения «{name}» отменил вашу бронь.', 'reservation_cancelled', application)
     else:
-        notify(application.user_id, 'Помощник отказался',
-               f'{response.responder.full_name} больше не может помочь по заявке «{name}».',
-               'response_withdrawn', application, related_user_id=response.responder_id)
+        if action == 'withdraw':
+            text = f'{response.responder.full_name} больше не может помочь по заявке «{name}».'
+            notify_kind = 'response_withdrawn'
+        else:
+            text = f'Вы исключили помощника из заявки «{name}».'
+            notify_kind = 'helper_excluded'
+            notify(response.responder_id, 'Вы исключены из заявки',
+                   f'Автор заявки «{name}» исключил вас из помощников.', 'response_excluded', application)
+        if was_accepted and application.status == S.IN_PROGRESS:
+            buttons = [[{'text': '▶️ Продолжить с текущими', 'callback_data': f'keep:{application.id}'},
+                        {'text': '🔄 Возобновить набор', 'callback_data': f'reopen:{application.id}'}]]
+            notify(application.user_id, 'Помощник выбыл', text + ' Продолжить с имеющимися помощниками '
+                   'или возобновить набор?', notify_kind, application, buttons=buttons,
+                   related_user_id=response.responder_id)
+        elif action == 'withdraw':
+            notify(application.user_id, 'Помощник отказался', text, notify_kind, application,
+                   related_user_id=response.responder_id)
     return response
 
 
@@ -364,21 +574,29 @@ def parse_rating(score, comment=None):
     return score, clean_text(comment, 'Отзыв', 0, 1000, required=False)
 
 
+def rating_pair(application, response):
+    """(rater, rated): the author rates helpers; for an offer the recipient rates the author."""
+    if is_offer(application):
+        return response.responder_id, application.user_id
+    return application.user_id, response.responder_id
+
+
 def rate(application, response, actor, score, comment=None):
     score, comment = parse_rating(score, comment)
-    if actor.id != application.user_id:
-        raise Forbidden('Оценку оставляет автор заявки')
+    rater_id, rated_id = rating_pair(application, response)
+    if actor.id != rater_id:
+        raise Forbidden('Оценку оставляет получатель помощи')
     if application.status != S.COMPLETED or response.status != R.COMPLETED:
-        raise Conflict('Оценить можно только помощь по завершённой заявке')
-    helper = User.query.filter_by(id=response.responder_id).with_for_update().one()
-    if Rating.query.filter_by(application_id=application.id, rater_id=actor.id, rated_id=helper.id).first():
-        raise Conflict('Вы уже оценили этого помощника')
-    rating = Rating(application_id=application.id, rater_id=actor.id, rated_id=helper.id,
+        raise Conflict('Оценить можно только после завершения')
+    rated = User.query.filter_by(id=rated_id).with_for_update().one()
+    if Rating.query.filter_by(application_id=application.id, rater_id=actor.id, rated_id=rated.id).first():
+        raise Conflict('Вы уже оставили оценку')
+    rating = Rating(application_id=application.id, rater_id=actor.id, rated_id=rated.id,
                     rating_value=score, comment=comment or None)
     db.session.add(rating)
     db.session.flush()
-    refresh_rating(helper)
-    notify(helper.id, 'Новая оценка', f'Ваша помощь по заявке «{category_name(application)}» оценена на {score}/5.',
+    refresh_rating(rated)
+    notify(rated.id, 'Новая оценка', f'Вашу помощь ({title(application)}) оценили на {score}/5.',
            'rating_received', application)
     return rating
 
@@ -390,8 +608,71 @@ def refresh_rating(user):
 
 
 def unrated_responses(application, actor_id):
-    rated = {r.rated_id for r in Rating.query.filter_by(application_id=application.id, rater_id=actor_id)}
-    return [r for r in application.responses if r.status == R.COMPLETED and r.responder_id not in rated]
+    """Completed responses the actor can still rate."""
+    rated = {(r.rater_id, r.rated_id) for r in Rating.query.filter_by(application_id=application.id)}
+    result = []
+    for response in application.responses:
+        if response.status != R.COMPLETED:
+            continue
+        pair = rating_pair(application, response)
+        if pair[0] == actor_id and pair not in rated:
+            result.append(response)
+    return result
+
+
+# ---------------------------------------------------------------- relevance reminders
+
+def run_reminders(moment=None):
+    """Send due relevance reminders and hide stale open ads. Idempotent: stages only move forward."""
+    moment = moment or now()
+    count = 0
+    live = Application.query.filter(Application.status.in_(S.LIVE), Application.hidden_at.is_(None),
+                                    Application.confirmed_at.isnot(None)).all()
+    for application in live:
+        since = application.confirmed_at
+        if since.tzinfo is None:
+            since = since.replace(tzinfo=timezone.utc)
+        hours = (moment - since).total_seconds() / 3600
+        steps = OPEN_REMINDERS if application.status == S.OPEN else WORK_REMINDERS
+        due = [stage for stage, after in steps if hours >= after and stage > application.reminder_stage]
+        if not due:
+            continue
+        stage = max(due)
+        application.reminder_stage = stage
+        send_reminder(application, stage)
+        count += 1
+    return count
+
+
+def send_reminder(application, stage):
+    ref = application.id
+    offer = is_offer(application)
+    if application.status == S.OPEN:
+        if stage == 4:
+            application.hidden_at = now()
+            notify(application.user_id, 'Объявление скрыто',
+                   f'{title(application)} скрыто из ленты и с карты: вы давно не подтверждали актуальность. '
+                   'Его можно вернуть в профиле, отклики сохранены.', 'ad_hidden', application)
+            return
+        question = 'Ваше предложение ещё актуально?' if offer else 'Вам ещё нужна помощь?'
+        if stage == 3:
+            question += ' Если не ответить, через сутки объявление будет скрыто из ленты.'
+        buttons = ([[{'text': '✅ Да, актуально', 'callback_data': f'keep:{ref}'},
+                     {'text': '🚫 Снять', 'callback_data': f'cancel:{ref}'}]] if offer else
+                   [[{'text': '▶️ Продолжить набор', 'callback_data': f'keep:{ref}'},
+                     {'text': '⏹ Завершить набор', 'callback_data': f'closerec:{ref}'}]])
+        notify(application.user_id, question.split('?')[0] + '?', f'{title(application)}. {question}',
+               'relevance_reminder', application, buttons=buttons)
+    elif offer:
+        notify(application.user_id, 'Передали помощь?',
+               f'{title(application)} забронировано. Если договорились — закройте объявление, '
+               'если получатель не отвечает — отмените бронь.', 'work_reminder', application,
+               buttons=[[{'text': '✅ Закрыть объявление', 'callback_data': f'done:{ref}'}]])
+    else:
+        notify(application.user_id, 'Вам уже оказали помощь?', f'{title(application)} в работе. Вам уже оказали помощь?',
+               'work_reminder', application,
+               buttons=[[{'text': '⏳ Ещё в работе', 'callback_data': f'keep:{ref}'},
+                         {'text': '✅ Завершить заявку', 'callback_data': f'done:{ref}'}]])
 
 
 # ---------------------------------------------------------------- nearby notices
@@ -403,7 +684,7 @@ def distance_km(lat1, lon1, lat2, lon2):
 
 
 def notify_nearby(application):
-    """Tell Telegram-linked users with a saved point within 10 km about a newly public request."""
+    """Tell Telegram-linked users (urgent requests first, at once) with a saved point within 10 km about a newly public request."""
     from .models import Notification
     candidates = User.query.filter(
         User.id != application.user_id, User.is_blocked.is_(False), User.telegram_id.isnot(None),
@@ -415,6 +696,6 @@ def notify_nearby(application):
         if Notification.query.filter_by(user_id=user.id, related_application_id=application.id,
                                         notification_type='new_request').first():
             continue
-        title = 'SOS: рядом нужна помощь' if application.is_sos else 'Рядом нужна помощь'
-        notify(user.id, title, f'{category_name(application)} · {distance:.1f} км\n{application.description[:150]}',
+        heading = 'Срочно: рядом нужна помощь' if is_urgent(application) else 'Рядом нужна помощь'
+        notify(user.id, heading, f'{category_name(application)} · {distance:.1f} км\n{application.description[:150]}',
                'new_request', application)

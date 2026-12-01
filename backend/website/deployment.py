@@ -43,6 +43,16 @@ def register_deployment(app):
                     quoted = db.engine.dialect.identifier_preparer.quote(name)
                     connection.execute(text(f'ALTER TABLE {quoted} ENABLE ROW LEVEL SECURITY'))
 
+    @app.cli.command('send-reminders')
+    def send_reminders():
+        """Send relevance reminders and hide stale ads (for an external cron)."""
+        from . import workflow
+        sent = workflow.run_reminders()
+        db.session.commit()
+        click.echo(f'Reminders processed: {sent}')
+
+    register_reminder_sweep(app)
+
     @app.cli.command('set-telegram-webhook')
     def set_telegram_webhook():
         import requests
@@ -67,3 +77,29 @@ def register_deployment(app):
 
     from backend.telegram_bot.webhook import register_webhook
     register_webhook(app)
+
+
+def register_reminder_sweep(app, every_seconds=300):
+    """Render has no cron on this plan: piggyback on traffic, at most once per five minutes."""
+    import threading
+    from time import monotonic
+    state = {'last': None}
+    lock = threading.Lock()
+
+    @app.after_request
+    def sweep(response):
+        if response.status_code >= 400 or not app.config.get('REMINDER_SWEEP', not app.config.get('TESTING')):
+            return response
+        with lock:
+            if state['last'] is not None and monotonic() - state['last'] < every_seconds:
+                return response
+            state['last'] = monotonic()
+        from . import workflow
+        try:
+            db.session.commit()   # never mix with the request's own work
+            workflow.run_reminders()
+            db.session.commit()
+        except Exception:
+            db.session.rollback()
+            app.logger.exception('Reminder sweep failed')
+        return response

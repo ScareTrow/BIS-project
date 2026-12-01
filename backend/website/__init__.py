@@ -95,11 +95,10 @@ def create_app(test_config=None):
 
     from .auth import auth
     from .api import api
-    from .resources import resources
     from .admin import admin
     from .telegram_link import telegram_link
     from .geocoding import locations
-    for blueprint in (auth, api, resources, admin, telegram_link, locations):
+    for blueprint in (auth, api, admin, telegram_link, locations):
         app.register_blueprint(blueprint)
     from .deployment import register_deployment
     register_deployment(app)

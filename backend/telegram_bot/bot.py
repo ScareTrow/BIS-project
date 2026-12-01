@@ -19,7 +19,7 @@ from werkzeug.local import LocalProxy
 from backend.telegram_bot.utils.database import get_app
 from backend.telegram_bot.config import Config
 from backend.telegram_bot.states import ApplicationStates
-from backend.telegram_bot.handlers import start, create, sos, help, common, rating
+from backend.telegram_bot.handlers import start, create, help, common, rating
 
 logging.basicConfig(
     level=logging.INFO,
@@ -36,10 +36,11 @@ def create_dispatcher(storage=None):
 
     dp.message.register(start.cmd_start, Command("start"))
     dp.message.register(create.cmd_create, Command("create"))
-    dp.message.register(sos.cmd_sos, Command("sos"))
+    dp.message.register(create.cmd_create, Command("sos"))   # old command: SOS is now an urgent request
     dp.message.register(rating.cmd_rate, Command("rate"))
     dp.message.register(rating.cmd_my_requests, Command("requests"))
     dp.message.register(rating.cmd_my_requests, F.text == "📋 Мои заявки")
+    dp.message.register(rating.cmd_my_requests, F.text == "📋 Мои объявления")
     dp.message.register(help.cmd_help, Command("help"))
     dp.message.register(rating.cmd_my_responses, Command("helping"))
     dp.message.register(rating.cmd_my_responses, F.text == "🤝 Мои отклики")
@@ -56,8 +57,9 @@ def create_dispatcher(storage=None):
                              'Выберите «Транслировать геопозицию» — тогда точка будет обновляться, пока вы перемещаетесь. '
                              'Она никому не показывается.')
 
-    dp.message.register(create.cmd_create, F.text == "📝 Создать заявку")
-    dp.message.register(sos.cmd_sos, F.text == "🚨 SOS - Экстренная помощь")
+    dp.message.register(create.cmd_create, F.text == "📝 Создать объявление")
+    dp.message.register(create.cmd_create, F.text == "📝 Создать заявку")   # keyboards sent before the update
+    dp.message.register(create.cmd_create, F.text == "🚨 SOS - Экстренная помощь")
     dp.message.register(help.cmd_help, F.text == "ℹ️ Помощь")
     dp.message.register(rating.handle_rating_comment, rating.RatingStates.waiting_comment)
 
@@ -77,14 +79,10 @@ def create_dispatcher(storage=None):
         ApplicationStates.waiting_location,
         F.location
     )
-    dp.message.register(
-        common.process_sos_location,
-        ApplicationStates.waiting_sos_location,
-        F.location
-    )
+    dp.callback_query.register(common.select_urgency, F.data.startswith('urg:'))
 
     dp.callback_query.register(rating.handle_request_action,
-                               F.data.regexp(r"^(manage|resp|withdraw|done|close|cancel|rate|review):"))
+                               F.data.regexp(r"^(manage|resp|withdraw|done|close|cancel|rate|review|keep|closerec|reopen|exclude):"))
 
 
     @dp.errors(ExceptionTypeFilter(TelegramAPIError))

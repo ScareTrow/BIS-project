@@ -39,9 +39,8 @@ async def cmd_start(message: Message):
             
             keyboard = ReplyKeyboardMarkup(
                 keyboard=[
-                    [KeyboardButton(text="📝 Создать заявку")],
-                    [KeyboardButton(text="🚨 SOS - Экстренная помощь")],
-                    [KeyboardButton(text="📋 Мои заявки"), KeyboardButton(text="🤝 Мои отклики")],
+                    [KeyboardButton(text="📝 Создать объявление")],
+                    [KeyboardButton(text="📋 Мои объявления"), KeyboardButton(text="🤝 Мои отклики")],
                     [KeyboardButton(text="ℹ️ Помощь")]
                 ],
                 resize_keyboard=True,

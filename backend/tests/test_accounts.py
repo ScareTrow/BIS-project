@@ -81,8 +81,9 @@ def test_location_is_optional_and_removable(app, test_user):
     assert not client.delete('/api/profile/location').json['user']['has_location']
 
 
-def test_public_profile_hides_email_and_phone(client, test_user):
-    profile = client.get(f'/api/users/{test_user.id}').json
+def test_public_profile_needs_login_and_hides_email_and_phone(app, client, test_user, helper_user):
+    assert client.get(f'/api/users/{test_user.id}').status_code == 401
+    profile = login(app, helper_user).get(f'/api/users/{test_user.id}').json
     assert 'email' not in profile and 'phone' not in profile
     assert profile['average_rating'] is None and profile['rating_count'] == 0
 

@@ -6,6 +6,6 @@ class ApplicationStates(StatesGroup):
     waiting_description = State()
     waiting_photo = State()
     waiting_location = State()
-    waiting_sos_location = State()
+    waiting_urgency = State()
     waiting_volunteer_location = State()
 

@@ -5,6 +5,11 @@ from aiogram.utils.keyboard import InlineKeyboardBuilder
 from backend.telegram_bot.middleware.auth import require_auth
 from backend.telegram_bot.states import ApplicationStates
 
+KINDS = {
+    'need': '🙏 Нужна помощь',
+    'offer': '🤝 Предлагаю помощь',
+}
+
 BOT_CATEGORIES = {
     'food': '🛒 Продукты',
     'clothing': '👕 Одежда и вещи',
@@ -22,13 +27,22 @@ async def cmd_create(message: Message, state: FSMContext):
         return
     await state.clear()
     keyboard = InlineKeyboardBuilder()
+    for code, label in KINDS.items():
+        keyboard.button(text=label, callback_data=f'cat:{code}')
+    keyboard.adjust(1)
+    keyboard.row(InlineKeyboardButton(text='⬅️ Отмена', callback_data='cat:cancel'))
+    prompt = await message.answer('Что вы хотите разместить?', reply_markup=keyboard.as_markup())
+    await state.update_data(category_message_id=prompt.message_id)
+    await state.set_state(ApplicationStates.waiting_category)
+
+
+def category_keyboard():
+    keyboard = InlineKeyboardBuilder()
     for code, label in BOT_CATEGORIES.items():
         keyboard.button(text=label, callback_data=f'cat:{code}')
     keyboard.adjust(1)
     keyboard.row(InlineKeyboardButton(text='⬅️ Отмена', callback_data='cat:cancel'))
-    prompt = await message.answer('Выберите категорию:', reply_markup=keyboard.as_markup())
-    await state.update_data(category_message_id=prompt.message_id, sos_mode=False)
-    await state.set_state(ApplicationStates.waiting_category)
+    return keyboard.as_markup()
 
 
 async def select_category(callback: CallbackQuery, state: FSMContext):
@@ -45,7 +59,12 @@ async def select_category(callback: CallbackQuery, state: FSMContext):
     if code == 'cancel':
         await state.clear()
         await callback.answer()
-        await source.edit_text('Создание заявки отменено.')
+        await source.edit_text('Создание объявления отменено.')
+        return
+    if code in KINDS:
+        await state.update_data(kind=code)
+        await callback.answer()
+        await source.edit_text(f'{KINDS[code]}\n\nВыберите категорию:', reply_markup=category_keyboard())
         return
     if code not in BOT_CATEGORIES:
         await callback.answer('Неизвестная категория.', show_alert=True)
@@ -56,9 +75,10 @@ async def select_category(callback: CallbackQuery, state: FSMContext):
     await source.edit_text(
         f'Категория: {BOT_CATEGORIES[code]}\n\n'
         'Отправьте описание длиной от 10 до 1000 символов. '
-        'Затем приложите фото JPEG/PNG до 10 МБ и отправьте геолокацию.'
+        'Затем приложите фото JPEG/PNG до 10 МБ и отправьте геолокацию. '
+        'После отправки редактирование будет недоступно.'
     )
 
 
 async def prompt_category(message: Message):
-    await message.answer('Выберите категорию кнопкой в сообщении выше.')
+    await message.answer('Выберите вариант кнопкой в сообщении выше.')

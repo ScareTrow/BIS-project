@@ -10,10 +10,18 @@ from backend.website.models import (
     Application, ApplicationResponse, RequestStatus as S, ResponseStatus as R, User,
 )
 
-STATUS_NAMES = {S.PENDING: 'на модерации', S.OPEN: 'открыта', S.COMPLETED: 'завершена',
-                S.REJECTED: 'отклонена', S.CANCELLED: 'отменена'}
+STATUS_NAMES = {S.PENDING: 'на модерации', S.OPEN: 'идёт набор', S.IN_PROGRESS: 'в работе', S.COMPLETED: 'завершено',
+                S.REJECTED: 'отклонено', S.CANCELLED: 'отменено'}
+OFFER_STATUS_NAMES = dict(STATUS_NAMES, **{S.OPEN: 'доступно', S.IN_PROGRESS: 'забронировано'})
 RESPONSE_NAMES = {R.PENDING: 'ожидает решения', R.ACCEPTED: 'принят', R.DECLINED: 'отклонён',
-                  R.WITHDRAWN: 'вы отказались', R.CANCELLED: 'заявка закрыта', R.COMPLETED: 'помощь завершена'}
+                  R.WITHDRAWN: 'отказался', R.CANCELLED: 'объявление закрыто', R.COMPLETED: 'помощь завершена',
+                  R.EXCLUDED: 'исключён автором'}
+
+
+def status_name(application):
+    if application.hidden_at is not None:
+        return 'скрыто как неактуальное'
+    return (OFFER_STATUS_NAMES if workflow.is_offer(application) else STATUS_NAMES)[application.status]
 
 
 class RatingStates(StatesGroup):
@@ -44,33 +52,54 @@ def bound_response(response_id):
 
 
 def manage_view(application, user):
-    """Text and buttons for one of the author's requests."""
-    lines = [f'«{workflow.category_name(application)}» · {STATUS_NAMES[application.status]}',
-             application.description[:300]]
+    """Text and buttons for one of the author's ads."""
+    offer = workflow.is_offer(application)
+    lines = [f'{workflow.title(application)} · {status_name(application)}', application.description[:300]]
+    if not offer:
+        lines.append(f'Принято {len(workflow.accepted(application))} из {application.helpers_needed} помощников')
     rows = []
     for response in application.responses:
         name = response.responder.full_name
+        if offer:
+            if response.status == R.ACCEPTED:
+                phone = response.responder.phone or 'телефон не указан'
+                lines.append(f'• Забронировал(а): {name}, {phone}')
+                rows.append([{'text': f'↩️ Отменить бронь: {name}', 'callback_data': f'exclude:{response.id}'}])
+            continue
         lines.append(f'• {name}: {RESPONSE_NAMES[response.status]}')
         if response.status == R.PENDING and application.status == S.OPEN:
             rows.append([{'text': f'✅ Принять: {name}', 'callback_data': f'resp:accept:{response.id}'},
                          {'text': '❌', 'callback_data': f'resp:decline:{response.id}'}])
+        if response.status == R.ACCEPTED:
+            rows.append([{'text': f'🚷 Исключить: {name}', 'callback_data': f'exclude:{response.id}'}])
     actions = workflow.allowed_actions(application, user)
+    if 'close_recruitment' in actions:
+        rows.append([{'text': '⏹ Завершить набор', 'callback_data': f'closerec:{application.id}'}])
+    if 'reopen' in actions:
+        rows.append([{'text': '🔄 Возобновить набор', 'callback_data': f'reopen:{application.id}'}])
+    if 'restore' in actions:
+        rows.append([{'text': '♻️ Вернуть в ленту', 'callback_data': f'keep:{application.id}'}])
     if 'complete' in actions:
-        rows.append([{'text': '✅ Помощь получена — завершить', 'callback_data': f'done:{application.id}'}])
+        rows.append([{'text': '✅ Закрыть объявление' if offer else '✅ Помощь получена — завершить',
+                      'callback_data': f'done:{application.id}'}])
     if 'cancel' in actions:
-        rows.append([{'text': '🚫 Отменить заявку', 'callback_data': f'cancel:{application.id}'}])
+        rows.append([{'text': '🚫 Отменить объявление', 'callback_data': f'cancel:{application.id}'}])
     link = workflow.open_button(application)
     if link:
         rows.append(link)
     return '\n'.join(lines), rows
 
 
+def rated_name(application, response):
+    return application.user.full_name if workflow.is_offer(application) else response.responder.full_name
+
+
 def rating_prompt(application, user):
     unrated = workflow.unrated_responses(application, user.id)
     if not unrated:
-        return '✅ Заявка завершена. Спасибо!', []
+        return '✅ Объявление завершено. Спасибо!', []
     first = unrated[0]
-    return (f'✅ Заявка завершена. Оцените помощь: {first.responder.full_name} (необязательно)',
+    return (f'✅ Объявление завершено. Оцените помощь: {rated_name(application, first)} (необязательно)',
             [rating_buttons(first)])
 
 
@@ -83,15 +112,17 @@ async def cmd_my_requests(message: Message):
         except HTTPException as error:
             await message.answer(error.description)
             return
-        apps = (Application.query.filter(Application.user_id == user.id, Application.status.in_([S.PENDING, S.OPEN]))
+        apps = (Application.query.filter(Application.user_id == user.id,
+                                         Application.status.in_([S.PENDING, S.OPEN, S.IN_PROGRESS]))
                 .order_by(Application.date.desc()).limit(10).all())
-        rows = [[{'text': f'{workflow.category_name(a)} · {STATUS_NAMES[a.status]} · '
-                          f'{sum(r.status == R.PENDING for r in a.responses)} нов. откл.',
+        rows = [[{'text': f'{"🤝" if workflow.is_offer(a) else "🙏"} {workflow.category_name(a)} · {status_name(a)}'
+                          + (f' · {sum(r.status == R.PENDING for r in a.responses)} нов. откл.'
+                             if not workflow.is_offer(a) else ''),
                   'callback_data': f'manage:{a.id}'}] for a in apps]
     if rows:
-        await message.answer('Ваши активные заявки:', reply_markup=keyboard(rows))
+        await message.answer('Ваши активные объявления:', reply_markup=keyboard(rows))
     else:
-        await message.answer('У вас нет активных заявок. Создайте новую кнопкой «📝 Создать заявку».')
+        await message.answer('У вас нет активных объявлений. Создайте новое кнопкой «📝 Создать объявление».')
 
 
 async def cmd_my_responses(message: Message):
@@ -105,19 +136,24 @@ async def cmd_my_responses(message: Message):
             return
         responses = (ApplicationResponse.query.join(Application)
                      .filter(ApplicationResponse.responder_id == user.id,
-                             ApplicationResponse.status.in_([R.PENDING, R.ACCEPTED]), Application.status == S.OPEN)
+                             ApplicationResponse.status.in_([R.PENDING, R.ACCEPTED]),
+                             Application.status.in_([S.OPEN, S.IN_PROGRESS]))
                      .order_by(ApplicationResponse.created_at.desc()).limit(10).all())
         lines, rows = [], []
         for response in responses:
             application = response.application
-            lines.append(f'• «{workflow.category_name(application)}»: {RESPONSE_NAMES[response.status]}')
+            if workflow.is_offer(application):
+                lines.append(f'• Бронь: «{workflow.category_name(application)}», {application.user.full_name}, '
+                             f'{application.user.phone or "телефон не указан"}')
+            else:
+                lines.append(f'• «{workflow.category_name(application)}»: {RESPONSE_NAMES[response.status]}')
             row = [{'text': f'🙅 Отказаться · {workflow.category_name(application)}',
                     'callback_data': f'withdraw:{response.id}'}]
             rows.append(row)
     if rows:
-        await message.answer('Заявки, где вы помогаете:\n' + '\n'.join(lines), reply_markup=keyboard(rows))
+        await message.answer('Где вы участвуете:\n' + '\n'.join(lines), reply_markup=keyboard(rows))
     else:
-        await message.answer('У вас нет активных откликов. Откликнуться можно на странице заявки на сайте.')
+        await message.answer('У вас нет активных откликов и броней. Откликнуться можно в ленте на сайте.')
 
 
 async def cmd_rate(message: Message):
@@ -127,14 +163,16 @@ async def cmd_rate(message: Message):
         user = User.query.filter_by(telegram_id=str(message.from_user.id)).first()
         rows = []
         if user:
-            apps = (Application.query.filter_by(user_id=user.id, status=S.COMPLETED)
+            apps = (Application.query.filter(Application.status == S.COMPLETED, db.or_(
+                        Application.user_id == user.id,
+                        Application.responses.any(ApplicationResponse.responder_id == user.id)))
                     .order_by(Application.closed_at.desc()).limit(20).all())
             for application in apps:
                 for response in workflow.unrated_responses(application, user.id):
-                    rows.append([{'text': f'{response.responder.full_name} · {workflow.category_name(application)}',
+                    rows.append([{'text': f'{rated_name(application, response)} · {workflow.category_name(application)}',
                                   'callback_data': f'review:choose:{response.id}'}])
     if rows:
-        await message.answer('Выберите помощника для оценки:', reply_markup=keyboard(rows[:10]))
+        await message.answer('Кого оценить:', reply_markup=keyboard(rows[:10]))
     else:
         await message.answer('Нет помощи, ожидающей оценки.')
 
@@ -165,7 +203,26 @@ async def handle_request_action(callback: CallbackQuery, state: FSMContext):
                 application, response = bound_response(int(parts[1]))
                 workflow.decide(application, response, 'withdraw', user)
                 db.session.commit()
-                text, rows = 'Вы отказались от участия. Автор заявки получил уведомление.', []
+                text, rows = 'Вы отказались от участия. Автор получил уведомление.', []
+            elif kind == 'exclude':
+                application, response = bound_response(int(parts[1]))
+                workflow.decide(application, response, 'exclude', user)
+                db.session.commit()
+                text, rows = manage_view(application, user)
+            elif kind == 'keep':
+                application = workflow.locked_request(int(parts[1]))
+                if application.hidden_at is not None:
+                    workflow.restore(application, user)
+                else:
+                    workflow.confirm(application, user)
+                db.session.commit()
+                text, rows = manage_view(application, user)
+                text = '✅ Отметили, что объявление актуально.\n\n' + text
+            elif kind in ('closerec', 'reopen'):
+                application = workflow.locked_request(int(parts[1]))
+                workflow.transition(application, 'close_recruitment' if kind == 'closerec' else 'reopen', user)
+                db.session.commit()
+                text, rows = manage_view(application, user)
             elif kind in ('done', 'close'):
                 application = workflow.locked_request(int(parts[1]))
                 workflow.transition(application, 'complete', user)
@@ -175,18 +232,18 @@ async def handle_request_action(callback: CallbackQuery, state: FSMContext):
                 application = workflow.locked_request(int(parts[1]))
                 workflow.transition(application, 'cancel', user)
                 db.session.commit()
-                text, rows = '🚫 Заявка отменена. Помощники получили уведомление.', []
+                text, rows = '🚫 Объявление отменено. Участники получили уведомление.', []
             elif parts[:2] == ['review', 'choose']:
                 application, response = bound_response(int(parts[2]))
-                if application.user_id != user.id:
-                    raise Forbidden('Оценку оставляет автор заявки')
+                if response not in workflow.unrated_responses(application, user.id):
+                    raise Forbidden('Этот отклик нельзя оценить')
                 db.session.rollback()
-                text, rows = f'Оцените помощь: {response.responder.full_name}', [rating_buttons(response)]
+                text, rows = f'Оцените: {rated_name(application, response)}', [rating_buttons(response)]
             elif kind == 'rate':
                 response_id, score = int(parts[1]), int(parts[2])
                 workflow.parse_rating(score)
                 application, response = bound_response(response_id)
-                if response not in workflow.unrated_responses(application, user.id) or application.user_id != user.id:
+                if response not in workflow.unrated_responses(application, user.id):
                     raise Forbidden('Этот отклик нельзя оценить')
                 db.session.rollback()
                 await state.set_data(dict(response_id=response_id, score=score, review_message_id=message.message_id))

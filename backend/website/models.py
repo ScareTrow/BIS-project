@@ -27,13 +27,21 @@ CATEGORY_NAMES = {
 
 
 class RequestStatus:
-    PENDING = 'pending'        # waiting for moderation, visible to the author and moderators
-    OPEN = 'open'              # public, accepts responses until the author closes it
+    PENDING = 'pending'          # waiting for moderation, visible to the author and moderators
+    OPEN = 'open'                # public: a request recruits helpers, an offer can be reserved
+    IN_PROGRESS = 'in_progress'  # recruitment closed / offer reserved; hidden from the public feed
     COMPLETED = 'completed'
     REJECTED = 'rejected'
     CANCELLED = 'cancelled'
-    ALL = (PENDING, OPEN, COMPLETED, REJECTED, CANCELLED)
+    ALL = (PENDING, OPEN, IN_PROGRESS, COMPLETED, REJECTED, CANCELLED)
+    LIVE = (OPEN, IN_PROGRESS)
     FINAL = (COMPLETED, REJECTED, CANCELLED)
+
+
+class Kind:
+    NEED = 'need'    # «Нужна помощь»: responses, the author accepts up to helpers_needed
+    OFFER = 'offer'  # «Предлагаю помощь»: first come, first served reservation for one recipient
+    ALL = (NEED, OFFER)
 
 
 class ResponseStatus:
@@ -43,7 +51,9 @@ class ResponseStatus:
     WITHDRAWN = 'withdrawn'    # the helper backed out
     CANCELLED = 'cancelled'    # the request was closed before a decision
     COMPLETED = 'completed'
-    ALL = (PENDING, ACCEPTED, DECLINED, WITHDRAWN, CANCELLED, COMPLETED)
+    EXCLUDED = 'excluded'      # the author removed an accepted helper / cancelled a reservation
+    ALL = (PENDING, ACCEPTED, DECLINED, WITHDRAWN, CANCELLED, COMPLETED, EXCLUDED)
+    LIVE = (PENDING, ACCEPTED)
 
 
 class Priority:
@@ -96,8 +106,11 @@ class User(db.Model, UserMixin):
 
 class Application(db.Model):
     __table_args__ = (
-        db.CheckConstraint("status IN ('pending','open','completed','rejected','cancelled')", name='ck_application_status'),
+        db.CheckConstraint("status IN ('pending','open','in_progress','completed','rejected','cancelled')",
+                           name='ck_application_status'),
         db.CheckConstraint("priority IN ('normal','high')", name='ck_application_priority'),
+        db.CheckConstraint("kind IN ('need','offer')", name='ck_application_kind'),
+        db.CheckConstraint('helpers_needed BETWEEN 1 AND 50', name='ck_application_helpers'),
     )
     id = db.Column(db.Integer, primary_key=True)
     public_id = db.Column(db.Uuid(), default=uuid4, nullable=False, unique=True)
@@ -111,7 +124,16 @@ class Application(db.Model):
     contact_consent = db.Column(db.Boolean, default=False, nullable=False)
 
     status = db.Column(db.String(16), default=RequestStatus.PENDING, nullable=False, index=True)
-    priority = db.Column(db.String(8), default=Priority.NORMAL, nullable=False)
+    priority = db.Column(db.String(8), default=Priority.NORMAL, nullable=False)   # high = «Срочно»
+    kind = db.Column(db.String(8), default=Kind.NEED, server_default=Kind.NEED, nullable=False, index=True)
+    helpers_needed = db.Column(db.Integer, default=1, server_default='1', nullable=False)
+    # Reminders about relevance: counted from publication or the author's last confirmation.
+    published_at = db.Column(db.DateTime(timezone=True))
+    confirmed_at = db.Column(db.DateTime(timezone=True))
+    reminder_stage = db.Column(db.Integer, default=0, server_default='0', nullable=False)
+    hidden_at = db.Column(db.DateTime(timezone=True))   # temporarily hidden as stale; the author can restore
+    client_token = db.Column(db.String(64), unique=True)   # one submission per form, against double sends
+    migrated_resource_id = db.Column(db.Integer)
     is_sos = db.Column(db.Boolean, default=False, nullable=False)
     is_false_call = db.Column(db.Boolean, default=False, nullable=False)
     rejection_reason = db.Column(db.String(1000))
@@ -143,7 +165,7 @@ class ApplicationMedia(db.Model):
 class ApplicationResponse(db.Model):
     __table_args__ = (
         db.UniqueConstraint('application_id', 'responder_id', name='uq_response_volunteer'),
-        db.CheckConstraint("status IN ('pending','accepted','declined','withdrawn','cancelled','completed')",
+        db.CheckConstraint("status IN ('pending','accepted','declined','withdrawn','cancelled','completed','excluded')",
                            name='ck_response_status'),
     )
     id = db.Column(db.Integer, primary_key=True)

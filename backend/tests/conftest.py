@@ -112,9 +112,15 @@ def png_bytes(color='red'):
     return buffer.getvalue()
 
 
-def create_request(client, *, sos=False, **fields):
+def create_request(client, *, urgent=False, **fields):
     data = dict(category='food', description='Нужны продукты для пожилой соседки',
-                latitude='43.2220', longitude='76.8512', contact_consent='true')
+                latitude='43.2220', longitude='76.8512')
+    if urgent:
+        data['urgent'] = 'true'
     data.update(fields)
     data['photos'] = [(io.BytesIO(png_bytes()), 'photo.png')]
-    return client.post('/api/sos' if sos else '/api/applications', data=data, content_type='multipart/form-data')
+    return client.post('/api/applications', data=data, content_type='multipart/form-data')
+
+
+def create_offer(client, **fields):
+    return create_request(client, kind='offer', category='clothing', description='Отдам детские куртки 5-7 лет', **fields)

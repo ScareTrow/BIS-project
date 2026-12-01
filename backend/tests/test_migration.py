@@ -45,7 +45,7 @@ def test_previous_release_database_is_converted(app):
     assert result.exit_code == 0, result.output
     with app.app_context():
         q = lambda sql: db.session.execute(text(sql)).all()
-        assert q('SELECT id, status, priority, category::text FROM application ORDER BY id') == [
+        assert q("SELECT id, status, priority, category::text FROM application WHERE kind = 'need' ORDER BY id") == [
             (1, 'open', 'normal', 'FOOD'), (2, 'open', 'high', 'HEALTH'), (3, 'completed', 'normal', 'HOUSEHOLD'),
             (4, 'pending', 'normal', 'HEALTH'), (5, 'cancelled', 'normal', 'HOUSEHOLD'), (6, 'rejected', 'normal', 'DELIVERY')]
         assert q('SELECT rejection_reason FROM application WHERE id = 6') == [('фейк',)]
@@ -53,11 +53,29 @@ def test_previous_release_database_is_converted(app):
             (1, 'accepted'), (3, 'completed'), (5, 'cancelled')]
         assert q('SELECT id, phone, latitude, rating_sum, rating_count FROM "user" ORDER BY id') == [
             (1, '+77001112233', None, 0, 0), (2, None, 43.2, 4, 1)]
-        assert q('SELECT category, status FROM resources ORDER BY id') == [('health', 'active'), ('food', 'taken_down')]
+        # Active resource ads became offers; the old rows stay for a downgrade.
+        assert q('SELECT category, status FROM resources ORDER BY id') == [('health', 'removed'), ('food', 'taken_down')]
+        assert q("SELECT kind, status, category::text, description, helpers_needed FROM application WHERE kind = 'offer'") == [
+            ('offer', 'open', 'HEALTH', 'Аптечка', 1)]
+        assert q('SELECT id, helpers_needed FROM application WHERE id IN (1, 3) ORDER BY id') == [(1, 2), (3, 1)]
         tables = {row[0] for row in q("SELECT tablename FROM pg_tables WHERE schemaname = 'public'")}
         assert not tables & {'news', 'capabilities', 'contributions', 'triage_rules', 'resource_confirmations'}
-        assert q('SELECT version_num FROM alembic_version') == [('20261201_simplified',)]
+        assert q('SELECT version_num FROM alembic_version') == [('20261202_unified_ads',)]
     # The converted data works through the new API.
     client = app.test_client()
-    assert client.get('/api/applications').json['total'] == 2
-    assert client.get('/api/resources').json['items'][0]['name'] == 'Аптечка'
+    assert client.get('/api/applications').json['total'] == 3
+    assert client.get('/api/applications?kind=offer').json['items'][0]['description'] == 'Аптечка'
+
+
+def test_unified_ads_migration_downgrades(app):
+    test_previous_release_database_is_converted(app)
+    from flask_migrate import downgrade, upgrade
+    with app.app_context():
+        db.session.remove()
+        downgrade(revision='20261201_simplified')
+        q = lambda sql: db.session.execute(text(sql)).all()
+        assert q('SELECT category, status FROM resources ORDER BY id') == [('health', 'active'), ('food', 'taken_down')]
+        assert q('SELECT count(*) FROM application') == [(6,)]
+        db.session.remove()
+        upgrade()
+        assert q("SELECT count(*) FROM application WHERE kind = 'offer'") == [(1,)]

@@ -3,15 +3,16 @@ from flask import Blueprint, current_app, jsonify, request
 from flask_login import current_user, login_required
 from sqlalchemy import case, or_
 from sqlalchemy.orm import selectinload
-from werkzeug.exceptions import BadRequest, Forbidden, HTTPException, NotFound
+from werkzeug.exceptions import BadRequest, Conflict, Forbidden, HTTPException, NotFound
 
 from . import db
 from .auth import session_user
 from .models import (
-    Application, ApplicationCategory, ApplicationMedia, ApplicationResponse, CATEGORY_NAMES, Notification,
+    Application, ApplicationCategory, ApplicationMedia, ApplicationResponse, CATEGORY_NAMES, Kind, Notification,
     Priority, Rating, RequestStatus as S, ResponseStatus as R, Resource, ResourceStatus, User,
 )
 from .regions import CITY_NAMES, canonical_city, filter_city
+from .notifications import create_notification
 from .storage import delete_upload, save_upload, serve_upload
 from .validation import UploadValidationError, validate_upload
 from . import workflow
@@ -76,7 +77,7 @@ def person(user, *, with_phone=False):
 
 
 def can_view(application, user):
-    if application.status == S.OPEN:
+    if workflow.is_public(application):
         return True
     if user is None:
         return False
@@ -84,48 +85,66 @@ def can_view(application, user):
             or any(r.responder_id == user.id for r in application.responses))
 
 
-def accepted_helper(application, user):
+def participant(application, user):
+    """Accepted helper of a request, or the recipient who reserved an offer."""
     return user is not None and any(
         r.responder_id == user.id and r.status in (R.ACCEPTED, R.COMPLETED) for r in application.responses)
+
+
+def short_address(address):
+    parts = [part.strip() for part in (address or '').split(',') if part.strip()]
+    return ', '.join(parts[:2]) or None
 
 
 def serialize(application, user=None, *, detail=False):
     own = user is not None and user.id == application.user_id
     moderator = workflow.is_moderator(user)
+    insider = own or moderator or participant(application, user)
+    accepted_count = sum(r.status in (R.ACCEPTED, R.COMPLETED) for r in application.responses)
+    latitude, longitude = application.latitude, application.longitude
+    if user is None:
+        # Guests see an approximate point (about 1 km) and only the city.
+        latitude, longitude = round(latitude, 2), round(longitude, 2)
     data = dict(
-        id=application.id, public_id=str(application.public_id),
+        id=application.id, public_id=str(application.public_id), kind=application.kind,
         category=application.category.value, category_name=CATEGORY_NAMES[application.category.value],
-        description=application.description, latitude=application.latitude, longitude=application.longitude,
-        address=application.address, city=application.city, status=application.status,
+        description=application.description, latitude=latitude, longitude=longitude,
+        address=(application.address if insider else short_address(application.address)) if user else None,
+        city=application.city, status=application.status, urgent=workflow.is_urgent(application),
         priority=application.priority, is_sos=application.is_sos,
-        sos_reviewed=application.is_sos and application.moderated_at is not None,
-        date=application.date.isoformat() if application.date else None,
+        helpers_needed=application.helpers_needed, accepted_count=accepted_count,
+        hidden=application.hidden_at is not None,
+        date=(application.published_at or application.date).isoformat() if application.date else None,
         photos=[f'/api/uploads/{m.file_path}' for m in application.media_files if m.file_type.startswith('image/')],
         creator=person(application.user), is_own=own,
-        response_count=sum(r.status in (R.PENDING, R.ACCEPTED, R.COMPLETED) for r in application.responses),
-        accepted_count=sum(r.status in (R.ACCEPTED, R.COMPLETED) for r in application.responses),
     )
+    if own or moderator:
+        data['response_count'] = sum(r.status in (R.PENDING, R.ACCEPTED, R.COMPLETED) for r in application.responses)
+        data['new_responses'] = sum(r.status == R.PENDING for r in application.responses)
+        data['reviewed'] = application.moderated_at is not None
+        data['created_at'] = application.date.isoformat() if application.date else None
     if not detail:
         return data
     mine = next((r for r in application.responses if user is not None and r.responder_id == user.id), None)
     data.update(
-        created_via=application.created_via, closed_at=application.closed_at.isoformat() if application.closed_at else None,
-        my_response=dict(id=mine.id, status=mine.status) if mine else None,
+        closed_at=application.closed_at.isoformat() if application.closed_at else None,
+        my_response=dict(id=mine.id, status=mine.status,
+                         can_rate=bool(workflow.unrated_responses(application, user.id)) and mine.status == R.COMPLETED
+                         and workflow.is_offer(application)) if mine else None,
         actions=workflow.allowed_actions(application, user),
-        contact_consent=application.contact_consent,
     )
-    # Contacts: authenticated users if the author agreed; accepted helpers always.
-    if user is not None and (own or moderator or application.contact_consent or accepted_helper(application, user)):
-        data['author_contact'] = dict(phone=application.user.phone, email=None)
+    # Contacts only for the people who agreed to help each other: accepted helpers / the recipient.
+    if user is not None and not own and (moderator or participant(application, user)):
+        data['author_contact'] = dict(phone=application.user.phone)
     if own or moderator:
-        rated = {r.rated_id for r in application.ratings if r.rater_id == application.user_id}
+        rated = {(r.rater_id, r.rated_id) for r in application.ratings}
         data['rejection_reason'] = application.rejection_reason
         data['is_false_call'] = application.is_false_call
         data['responses'] = [dict(
             id=r.id, status=r.status, created_at=r.created_at.isoformat(),
             responder=person(r.responder, with_phone=r.status in (R.ACCEPTED, R.COMPLETED)),
-            rated=r.responder_id in rated,
-            can_rate=own and application.status == S.COMPLETED and r.status == R.COMPLETED and r.responder_id not in rated,
+            rated=workflow.rating_pair(application, r) in rated,
+            can_rate=own and r in workflow.unrated_responses(application, user.id),
         ) for r in application.responses]
     return data
 
@@ -143,7 +162,7 @@ def find_application(reference):
         except ValueError:
             pass
     if application is None or not can_view(application, viewer()):
-        raise NotFound('Заявка не найдена или ещё не опубликована')
+        raise NotFound('Объявление больше недоступно')
     return application
 
 
@@ -158,23 +177,30 @@ def ok(application, user):
 
 
 def public_requests():
-    query = Application.query.filter(Application.status == S.OPEN)
+    query = Application.query.filter(Application.status == S.OPEN, Application.hidden_at.is_(None))
     city = request.args.get('city', '').strip()
     if city and city != 'all':
         query = filter_city(query, Application.city, city)
     category = request.args.get('category', '').strip()
     if category and category != 'all':
         query = query.filter(Application.category == workflow.parse_category(category))
-    order = case((Application.is_sos.is_(True), 0), (Application.priority == Priority.HIGH, 1), else_=2)
-    return query.order_by(order, Application.date.desc())
+    kind = request.args.get('kind', '').strip()
+    if kind and kind != 'all':
+        query = query.filter(Application.kind == workflow.parse_kind(kind))
+    if truthy(request.args.get('urgent')):
+        query = query.filter(Application.kind == Kind.NEED, Application.priority == Priority.HIGH)
+    order = Application.published_at.asc() if request.args.get('sort') == 'old' else Application.published_at.desc()
+    return query.order_by(order.nulls_last(), Application.id.desc())
 
 
-# ---------------------------------------------------------------- requests
+# ---------------------------------------------------------------- ads
 
 @api.get('/api/applications')
 def list_applications():
-    limit, offset = page_args()
-    query = public_requests().options(selectinload(Application.media_files), selectinload(Application.responses))
+    """Public ads of a city. The feed and the map share this one list, so filters match exactly."""
+    limit, offset = page_args(500, 1000)
+    query = public_requests().options(selectinload(Application.media_files), selectinload(Application.responses),
+                                      selectinload(Application.user))
     total = query.count()
     items = [serialize(a, viewer()) for a in query.limit(limit).offset(offset)]
     return jsonify(items=items, total=total)
@@ -183,27 +209,22 @@ def list_applications():
 @api.post('/api/applications')
 @login_required
 def create_application():
-    return _create(sos=False)
-
-
-@api.post('/api/sos')
-@login_required
-def create_sos():
-    return _create(sos=True)
-
-
-def _create(*, sos):
     data = request.form
     latitude, longitude = workflow.parse_point(data.get('latitude'), data.get('longitude'))
+    token = data.get('client_token')
+    if token and Application.query.filter_by(client_token=token[:64], user_id=current_user.id).first():
+        application = Application.query.filter_by(client_token=token[:64]).first()
+        return jsonify(success=True, id=application.id, public_id=str(application.public_id),
+                       status=application.status, kind=application.kind, repeated=True), 200
     city, full_address = lookup_place(latitude, longitude)
     application = workflow.create_request(
-        current_user.id, category=data.get('category'), description=data.get('description'),
+        current_user.id, kind=data.get('kind'), category=data.get('category'), description=data.get('description'),
         latitude=latitude, longitude=longitude, photos=request.files.getlist('photos'),
         address=data.get('address') or full_address, city=city or canonical_city(data.get('city', '')) or None,
-        contact_consent=truthy(data.get('contact_consent')), sos=sos)
+        helpers_needed=data.get('helpers_needed'), urgent=truthy(data.get('urgent')), client_token=token)
     db.session.commit()
     return jsonify(success=True, id=application.id, public_id=str(application.public_id),
-                   status=application.status), 201
+                   status=application.status, kind=application.kind), 201
 
 
 @api.get('/api/applications/<reference>')
@@ -211,28 +232,46 @@ def get_application(reference):
     return jsonify(serialize(find_application(reference), viewer(), detail=True))
 
 
-@api.post('/api/applications/<reference>/complete')
+AUTHOR_ACTIONS = {
+    'complete': 'complete', 'cancel': 'cancel', 'close-recruitment': 'close_recruitment', 'reopen': 'reopen',
+}
+
+
+@api.post('/api/applications/<reference>/<action>')
 @login_required
-def complete_application(reference):
+def author_action(reference, action):
     application = locked(reference)
-    workflow.transition(application, 'complete', current_user)
+    data = form_or_json() if request.data or request.form else {}
+    if action in AUTHOR_ACTIONS:
+        workflow.transition(application, AUTHOR_ACTIONS[action], current_user)
+    elif action in ('respond', 'reserve'):
+        workflow.respond(application, current_user.id)
+    elif action == 'helpers':
+        workflow.set_helpers(application, current_user, data.get('helpers_needed'))
+    elif action == 'confirm':
+        workflow.confirm(application, current_user)
+    elif action == 'restore':
+        workflow.restore(application, current_user)
+    elif action == 'report':
+        report(application, data.get('reason'))
+    else:
+        raise NotFound()
     return ok(application, current_user)
 
 
-@api.post('/api/applications/<reference>/cancel')
-@login_required
-def cancel_application(reference):
-    application = locked(reference)
-    workflow.transition(application, 'cancel', current_user)
-    return ok(application, current_user)
-
-
-@api.post('/api/applications/<reference>/respond')
-@login_required
-def respond(reference):
-    application = locked(reference)
-    workflow.respond(application, current_user.id)
-    return ok(application, current_user)
+def report(application, reason):
+    """A complaint goes to every moderator; repeated complaints by one user are ignored."""
+    reporter = workflow.active_user(current_user.id)
+    if reporter.id == application.user_id:
+        raise BadRequest('Нельзя пожаловаться на своё объявление')
+    reason = workflow.clean_text(reason, 'Причина', 3, 500)
+    if Notification.query.filter_by(related_application_id=application.id, related_user_id=reporter.id,
+                                    notification_type='ad_report').first():
+        raise Conflict('Вы уже отправили жалобу на это объявление')
+    moderators = User.query.filter(or_(User.isAdmin.is_(True), User.is_super_admin.is_(True))).all()
+    for moderator in moderators:
+        create_notification(moderator.id, 'Жалоба на объявление', f'{workflow.title(application)}: {reason}',
+                            'ad_report', application.id, related_user_id=reporter.id, send_telegram=False)
 
 
 @api.post('/api/applications/<reference>/responses/<int:response_id>/<action>')
@@ -330,13 +369,16 @@ def my_responses():
 
 
 @api.get('/api/users/<int:user_id>')
+@login_required
 def public_profile(user_id):
     user = db.session.get(User, user_id)
     if user is None:
         raise NotFound('Пользователь не найден')
     reviews = (Rating.query.filter_by(rated_id=user.id, is_hidden=False)
                .order_by(Rating.created_at.desc()).limit(50).all())
-    helped = ApplicationResponse.query.filter_by(responder_id=user.id, status=R.COMPLETED).count()
+    helped = (ApplicationResponse.query.join(Application)
+              .filter(ApplicationResponse.responder_id == user.id, ApplicationResponse.status == R.COMPLETED,
+                      Application.kind == Kind.NEED).count())
     return jsonify(dict(person(user), city=user.city, helped_count=helped, reviews=[dict(
         id=r.id, rating_value=r.rating_value, comment=r.comment, created_at=r.created_at.isoformat(),
         rater=dict(id=r.rater.id, first_name=r.rater.first_name)) for r in reviews]))

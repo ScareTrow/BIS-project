@@ -2,7 +2,7 @@ import io
 import logging
 
 from aiogram.fsm.context import FSMContext
-from aiogram.types import Message
+from aiogram.types import CallbackQuery, Message
 from werkzeug.datastructures import FileStorage
 from werkzeug.exceptions import HTTPException
 
@@ -62,63 +62,86 @@ async def process_photo(message: Message, state: FSMContext):
     if not await require_auth(message, state):
         return
     if await remember_photo(message, state):
-        data = await state.get_data()
-        await state.set_state(ApplicationStates.waiting_sos_location if data.get('sos_mode') else ApplicationStates.waiting_location)
+        await state.set_state(ApplicationStates.waiting_location)
         await message.answer('Фото получено. Отправьте геолокацию: текущую или выбранную вручную (📎 → Геопозиция).')
 
 
-async def create_at_location(message, state, *, sos):
+URGENCY_KEYBOARD = [[{'text': '🕊 Не срочно', 'callback_data': 'urg:0'},
+                     {'text': '🔴 Срочно', 'callback_data': 'urg:1'}]]
+
+
+async def process_location(message: Message, state: FSMContext):
     user = await require_auth(message, state)
     if not user:
         return
     data = await state.get_data()
     if not data.get('photo_file_id'):
-        await state.update_data(sos_mode=sos)
         await state.set_state(ApplicationStates.waiting_photo)
-        await message.answer('Для заявки нужна фотография JPEG/PNG, до 10 МБ.')
+        await message.answer('Для объявления нужна фотография JPEG/PNG, до 10 МБ.')
         return
+    await state.update_data(latitude=message.location.latitude, longitude=message.location.longitude)
+    if data.get('kind') == 'offer':
+        await finish(message.bot, message.answer, user, state)
+        return
+    from backend.telegram_bot.handlers.rating import keyboard
+    await state.set_state(ApplicationStates.waiting_urgency)
+    await message.answer('Насколько срочно? Срочная заявка сразу появится в ленте и будет проверена модератором '
+                         'в первую очередь.', reply_markup=keyboard(URGENCY_KEYBOARD))
+
+
+async def select_urgency(callback: CallbackQuery, state: FSMContext):
+    user = await require_auth(callback, state)
+    if not user:
+        await callback.answer()
+        return
+    if await state.get_state() != ApplicationStates.waiting_urgency.state:
+        await callback.answer('Этот выбор больше недоступен.', show_alert=True)
+        return
+    await state.update_data(urgent=callback.data == 'urg:1')
+    await callback.answer()
+    if isinstance(callback.message, Message):
+        await callback.message.edit_reply_markup(reply_markup=None)
+    await finish(callback.bot if getattr(callback, 'bot', None) else callback.message.bot,
+                 callback.message.answer, user, state)
+
+
+async def finish(bot, reply, user, state):
+    data = await state.get_data()
     app = create_app()
     with app.app_context():
         try:
-            file = await message.bot.get_file(data['photo_file_id'])
+            file = await bot.get_file(data['photo_file_id'])
             if file.file_size and file.file_size > MAX_FILE_BYTES:
                 raise ValueError('Файл слишком большой (максимум 10 МБ)')
             content = io.BytesIO()
-            await message.bot.download_file(file.file_path, destination=content)
+            await bot.download_file(file.file_path, destination=content)
             content.seek(0)
             photo = FileStorage(stream=content, filename=data.get('photo_filename', 'photo.jpg'))
             from backend.website.api import lookup_place
-            latitude, longitude = workflow.parse_point(message.location.latitude, message.location.longitude)
+            latitude, longitude = workflow.parse_point(data.get('latitude'), data.get('longitude'))
             city, address = lookup_place(latitude, longitude)
             application = workflow.create_request(
-                user.id, category=data.get('category'), description=data.get('description', ''),
-                latitude=latitude, longitude=longitude, photos=[photo], address=address, city=city,
-                sos=sos, via='telegram')
+                user.id, kind=data.get('kind') or 'need', category=data.get('category'),
+                description=data.get('description', ''), latitude=latitude, longitude=longitude, photos=[photo],
+                address=address, city=city, urgent=bool(data.get('urgent')), via='telegram')
             db.session.commit()
             buttons = workflow.open_button(application)
+            urgent = workflow.is_urgent(application)
         except (ValueError, HTTPException) as error:
             db.session.rollback()
-            await message.answer(error.description if isinstance(error, HTTPException) else str(error))
+            await reply(error.description if isinstance(error, HTTPException) else str(error))
             return
         except Exception:
             db.session.rollback()
-            logger.exception('Unable to create Telegram request')
-            await message.answer('Не удалось сохранить заявку. Попробуйте ещё раз.')
+            logger.exception('Unable to create Telegram ad')
+            await reply('Не удалось сохранить объявление. Попробуйте ещё раз.')
             return
     await state.clear()
     from backend.telegram_bot.handlers.rating import keyboard
-    await message.answer(
-        'SOS сразу опубликован на карте, ближайшим пользователям отправлено оповещение.' if sos else
-        'Заявка создана и ожидает проверки модератором. Мы сообщим о решении.',
-        reply_markup=keyboard([buttons]) if buttons else None)
-
-
-async def process_location(message: Message, state: FSMContext):
-    await create_at_location(message, state, sos=False)
-
-
-async def process_sos_location(message: Message, state: FSMContext):
-    await create_at_location(message, state, sos=True)
+    await reply('Срочная заявка опубликована в ленте и на карте, модератор проверит её в первую очередь. '
+                'Пользователям рядом отправлено оповещение.' if urgent else
+                'Объявление отправлено на модерацию. Мы сообщим, когда оно будет опубликовано.',
+                reply_markup=keyboard([buttons]) if buttons else None)
 
 
 async def save_volunteer_location(message: Message, state: FSMContext):
