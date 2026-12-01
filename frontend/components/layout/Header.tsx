@@ -67,7 +67,6 @@ export default function Header() {
 
   const links = [
     { href: '/', label: 'Карта и заявки', icon: Home },
-    { href: '/about', label: 'О проекте', icon: Info },
     user?.is_authenticated
       ? { href: '/profile', label: 'Профиль', icon: UserCircle }
       : { href: '/login', label: 'Войти', icon: LogIn },
@@ -103,6 +102,10 @@ export default function Header() {
         </Link>
         <div className="hidden items-center gap-1 md:flex">{nav}</div>
         <div className="flex shrink-0 items-center gap-2">
+          <Link href="/about" aria-label="О проекте" title="О проекте" aria-current={active('/about') ? 'page' : undefined}
+            className={`rounded-md p-2 hover:bg-blue-50 ${active('/about') ? 'bg-blue-50 text-blue-700' : 'text-gray-700'}`}>
+            <Info className="h-5 w-5" aria-hidden="true" />
+          </Link>
           {user?.is_authenticated && <div className="relative" ref={notificationsRef}>
             <button type="button" aria-label="Уведомления" aria-expanded={showNotifications}
               onClick={() => setShowNotifications(!showNotifications)} className="relative rounded-md p-2 text-gray-700 hover:bg-blue-50">

@@ -1,5 +1,6 @@
 import { PageContainer } from '@/components/ui/PageContainer';
 import { PageHeader } from '@/components/ui/PageHeader';
+import { buttonClassName } from '@/components/ui/Button';
 import Link from 'next/link';
 
 export default function AboutPage() {
@@ -14,13 +15,13 @@ export default function AboutPage() {
         <li>Когда помощь получена, автор завершает заявку и при желании оценивает помощников.</li>
       </ol>
       <p className="text-gray-700">Ресурсы — бесплатные предложения вещей и помощи. Они публикуются сразу; связь с владельцем напрямую.</p>
-      <p className="text-gray-700">SOS публикуется сразу и приходит людям поблизости в Telegram. ASAR не заменяет экстренные службы: при угрозе жизни звоните 112.</p>
+      <p className="text-gray-700">SOS публикуется сразу и приходит людям поблизости в Telegram.</p>
     </section>
     <section className="card space-y-2">
       <h2 className="text-lg font-semibold">Приватность</h2>
       <p className="text-gray-700">Email никому не показывается. Телефон виден только с вашего согласия в заявке или принятым помощникам.
         Точка для оповещений рядом добровольная и не отображается публично.</p>
     </section>
-    <Link href="/" className="text-primary underline">Перейти к карте</Link>
+    <div><Link href="/" className={buttonClassName({ size: 'sm' })}>Перейти к карте</Link></div>
   </PageContainer>;
 }
