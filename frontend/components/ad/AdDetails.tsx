@@ -4,7 +4,7 @@ import { PhotoDialog } from '@/components/common/PhotoGallery';
 import { AvatarImage } from '@/components/layout/Header';
 import { StarRating } from '@/components/ui/StarRating';
 import { apiClient, errorText, type Application, type AuthorAction, type ResponseItem } from '@/lib/api';
-import { adStatus, formatDate, formatDistance, fullName, RESERVATION_STATUS, RESPONSE_STATUS, timeAgo } from '@/lib/categories';
+import { adStatus, formatDate, formatDistance, fullName, RESERVATION_STATUS, RESPONSE_STATUS, thumbUrl, timeAgo } from '@/lib/categories';
 import { useFeed } from '@/lib/feed';
 import { distanceMeters } from '@/lib/geo';
 import { loginHref } from '@/lib/links';
@@ -141,7 +141,9 @@ function Gallery({ photos }: { photos: string[] }) {
         touch.current = null;
       }}>
       <button type="button" className="block w-full cursor-zoom-in" onClick={() => setZoom(index)} aria-label="Увеличить фото">
-        <img src={photos[index]} alt={`Фото ${index + 1} из ${photos.length}`} className="mx-auto max-h-[45dvh] w-full object-contain" />
+        <img src={photos[index]} alt={`Фото ${index + 1} из ${photos.length}`} decoding="async" fetchPriority="high"
+          style={{ backgroundImage: `url(${thumbUrl(photos[index])})`, backgroundSize: 'contain', backgroundPosition: 'center', backgroundRepeat: 'no-repeat' }}
+          className="mx-auto aspect-[4/3] max-h-[45dvh] w-full object-contain" />
       </button>
       {many && <>
         <button type="button" onClick={() => step(-1)} aria-label="Предыдущее фото" className="absolute left-2 top-1/2 grid h-9 w-9 -translate-y-1/2 place-items-center rounded-full bg-white/90 shadow"><ChevronLeft aria-hidden="true" className="h-5 w-5" /></button>
@@ -151,8 +153,10 @@ function Gallery({ photos }: { photos: string[] }) {
     </div>
     {many && <div className="flex gap-2">{photos.map((src, i) => <button key={src} type="button" onClick={() => setIndex(i)} aria-label={`Фото ${i + 1}`}
       className={`h-14 w-14 overflow-hidden rounded-lg border-2 ${i === index ? 'border-primary' : 'border-transparent'}`}>
-      <img src={src} alt="" className="h-full w-full object-cover" />
+      <img src={thumbUrl(src)} alt="" loading="lazy" decoding="async" className="h-full w-full object-cover" />
     </button>)}</div>}
+    {/* Warm up the neighbours so swiping is instant. */}
+    {many && <div hidden>{[photos[(index + 1) % photos.length], photos[(index + photos.length - 1) % photos.length]].map(src => <img key={src} src={src} alt="" decoding="async" />)}</div>}
     {zoom !== null && <PhotoDialog photos={photos.map((src, i) => ({ src, alt: `Фото ${i + 1}` }))} index={zoom} onIndexChange={setZoom} onClose={() => setZoom(null)} />}
   </div>;
 }

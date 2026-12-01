@@ -2,19 +2,19 @@
 
 import { AvatarImage } from '@/components/layout/Header';
 import type { Application } from '@/lib/api';
-import { formatDistance, fullName, KIND_META, timeAgo } from '@/lib/categories';
+import { formatDistance, fullName, KIND_META, thumbUrl, timeAgo } from '@/lib/categories';
 import { ImageOff, MapPin, Star } from 'lucide-react';
 import Link from 'next/link';
 import { CategoryLabel, KindBadge, UrgentBadge } from './AdBadges';
 
 /** The whole card opens the ad. No response counts, no statuses: only what helps to decide. */
-export default function AdCard({ ad, href, distance }: { ad: Application; href: string; distance?: number | null }) {
+export default function AdCard({ ad, href, distance, eager = false }: { ad: Application; href: string; distance?: number | null; eager?: boolean }) {
   const author = ad.creator;
   return <Link href={href} scroll={false}
     className={`group flex h-full min-w-0 gap-3 overflow-hidden rounded-xl border bg-white p-2.5 transition-shadow hover:shadow-md focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary sm:flex-col sm:gap-0 sm:p-0 ${ad.urgent ? 'border-red-300' : 'border-gray-200'}`}>
     <div className="relative h-24 w-24 shrink-0 overflow-hidden rounded-lg bg-gray-100 sm:aspect-[4/3] sm:h-auto sm:w-full sm:rounded-none">
       {ad.photos[0]
-        ? <img src={ad.photos[0]} alt="" loading="lazy" className="h-full w-full object-cover transition-transform group-hover:scale-[1.02]" />
+        ? <img src={thumbUrl(ad.photos[0])} alt="" loading={eager ? 'eager' : 'lazy'} decoding="async" fetchPriority={eager ? 'high' : 'auto'} width={480} height={360} className="h-full w-full object-cover transition-transform group-hover:scale-[1.02]" />
         : <span className="grid h-full w-full place-items-center text-gray-400"><ImageOff aria-hidden="true" className="h-6 w-6" /></span>}
       <span aria-hidden="true" className="absolute inset-x-0 top-0 h-1" style={{ background: ad.urgent ? '#dc2626' : KIND_META[ad.kind].color }} />
     </div>

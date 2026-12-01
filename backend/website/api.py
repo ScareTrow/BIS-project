@@ -5,7 +5,7 @@ from sqlalchemy import case, or_
 from sqlalchemy.orm import selectinload
 from werkzeug.exceptions import BadRequest, Conflict, Forbidden, HTTPException, NotFound
 
-from . import db
+from . import db, images
 from .auth import session_user
 from .models import (
     Application, ApplicationCategory, ApplicationMedia, ApplicationResponse, CATEGORY_NAMES, Kind, Notification,
@@ -13,7 +13,7 @@ from .models import (
 )
 from .regions import CITY_NAMES, canonical_city, filter_city
 from .notifications import create_notification
-from .storage import delete_upload, save_upload, serve_upload
+from .storage import delete_upload, save_upload, serve_upload, upload_exists
 from .validation import UploadValidationError, validate_upload
 from . import workflow
 
@@ -443,6 +443,10 @@ def uploaded_file(filename):
         if not can_view(application, user) or (private and not (
                 user and (user.id == application.user_id or workflow.is_moderator(user)))):
             raise Forbidden('Доступ запрещён')
+        if request.args.get('size') == 'thumb' and not private:
+            thumb = images.thumb_name(filename)
+            if upload_exists(thumb):   # photos uploaded before previews existed have none
+                return serve_upload(thumb)
         return serve_upload(filename)
     resource = Resource.query.filter(Resource.photos.isnot(None)).filter(
         db.cast(Resource.photos, db.Text).contains(f'"{filename}"')).first()

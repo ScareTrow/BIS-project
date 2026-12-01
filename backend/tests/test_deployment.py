@@ -27,6 +27,7 @@ def cloud(app, monkeypatch):
         return SimpleNamespace(ok=True, status_code=200,
             json=lambda: {'signedURL': '/object/sign/asar-files/proof.png?token=temporary'})
     monkeypatch.setattr('backend.website.storage.requests.request', send)
+    monkeypatch.setattr('backend.website.storage._signed', {})
     return calls
 
 
@@ -40,7 +41,7 @@ def test_cloud_upload_is_removed_on_database_rollback(app, monkeypatch):
     assert calls[-1][2]['json'] == {'prefixes': ['proof.png']}
 
 
-def test_cloud_upload_stays_after_commit_and_signed_links_are_not_cached(app, monkeypatch):
+def test_cloud_upload_stays_after_commit_and_signed_links_are_cached_privately(app, monkeypatch):
     calls = cloud(app, monkeypatch)
     with app.app_context():
         db.session.execute(text('SELECT 1'))
@@ -50,7 +51,7 @@ def test_cloud_upload_stays_after_commit_and_signed_links_are_not_cached(app, mo
     assert len(calls) == 2
     assert calls[1][1].endswith('/object/sign/asar-files/proof.png')
     assert response.location.startswith('https://storage.example.test/storage/v1/object/sign/')
-    assert response.headers['Cache-Control'] == 'private, no-store'
+    assert response.headers['Cache-Control'] == 'private, max-age=1800'
 
 
 def test_storage_failure_does_not_fall_back_to_local_disk(app, monkeypatch, tmp_path):
@@ -178,3 +179,23 @@ def test_health_does_not_expose_configuration(client):
     response = client.get('/api/health')
     assert response.status_code == 200
     assert response.json == {'status': 'ok'}
+
+
+def test_ad_photos_are_shrunk_and_get_a_preview(app, client, test_user):
+    from PIL import Image
+    big = io.BytesIO()
+    Image.new('RGB', (4000, 3000), 'red').save(big, 'PNG')
+    assert client.post('/api/auth/login', json={'email': test_user.email, 'password': PASSWORD}).status_code == 200
+    response = client.post('/api/applications', data={
+        'kind': 'need', 'category': 'food', 'description': 'Нужны продукты для соседки',
+        'latitude': '43.2', 'longitude': '76.9', 'photos': (io.BytesIO(big.getvalue()), 'big.png')})
+    assert response.status_code == 201, response.json
+    with app.app_context():
+        filename = db.session.get(Application, response.json['id']).media_files[0].file_path
+    assert filename.endswith('.jpg')
+    full = client.get('/api/uploads/' + filename)
+    thumb = client.get(f'/api/uploads/{filename}?size=thumb')
+    assert full.status_code == thumb.status_code == 200
+    assert max(Image.open(io.BytesIO(full.data)).size) == 1600
+    assert max(Image.open(io.BytesIO(thumb.data)).size) == 480
+    assert 'max-age' in thumb.headers['Cache-Control']

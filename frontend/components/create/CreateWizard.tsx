@@ -138,7 +138,7 @@ function Wizard({ preset, hidden, picked, onClose, onPick }: {
     </div>
   </div> : undefined;
 
-  return <Sheet title={title} onClose={onClose} footer={footer} className="md:max-w-xl"
+  return <Sheet title={title} onClose={onClose} footer={footer} className="md:max-w-xl" fit={!draft.kind}
     header={<div className="min-w-0">
       <h2 className="truncate text-lg font-semibold text-gray-900">{title}</h2>
       {draft.kind && <div className="mt-2 flex items-center gap-2" aria-label={`Шаг ${draft.step} из ${total}`}>

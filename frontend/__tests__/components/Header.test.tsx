@@ -44,3 +44,15 @@ test('the mobile bar has feed, notifications, create, map and profile', () => {
   for (const name of ['Лента', 'Уведомления', 'Карта', 'Профиль']) expect(screen.getByText(name)).toBeInTheDocument();
   expect(screen.getByRole('button', { name: 'Создать объявление' })).toBeInTheDocument();
 });
+
+test('the city list is a styled listbox that keeps the choice', async () => {
+  const { default: CitySelect } = await import('@/components/layout/CitySelect');
+  const { useFeed } = await import('@/lib/feed');
+  render(<CitySelect />);
+  fireEvent.click(screen.getByRole('button', { name: 'Город: Все города' }));
+  fireEvent.click(screen.getByRole('option', { name: 'Астана' }));
+  expect(useFeed.getState().city).toBe('Астана');
+  expect(screen.queryByRole('listbox')).not.toBeInTheDocument();
+  fireEvent.keyDown(screen.getByRole('button', { name: 'Город: Астана' }), { key: 'ArrowDown' });
+  expect(screen.getByRole('option', { name: 'Астана' })).toHaveAttribute('aria-selected', 'true');
+});

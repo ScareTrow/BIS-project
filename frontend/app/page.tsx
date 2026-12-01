@@ -159,8 +159,8 @@ function Home() {
             : sorted.length
               ? <>
                   <ul className="grid grid-cols-1 gap-3 sm:grid-cols-2 sm:gap-4 lg:grid-cols-3 xl:grid-cols-4">
-                    {sorted.slice(0, shown).map(ad => <li key={ad.id} className="min-w-0">
-                      <AdCard ad={ad} href={href(ad.public_id)} distance={distances.get(ad.id)} />
+                    {sorted.slice(0, shown).map((ad, position) => <li key={ad.id} className="min-w-0">
+                      <AdCard ad={ad} href={href(ad.public_id)} distance={distances.get(ad.id)} eager={position < 4} />
                     </li>)}
                   </ul>
                   {shown < sorted.length && <div ref={sentinel} className="py-6 text-center">

@@ -15,6 +15,7 @@ from pathlib import Path
 from uuid import uuid4
 
 from sqlalchemy import func
+from werkzeug.datastructures import FileStorage
 from werkzeug.exceptions import BadRequest, Conflict, Forbidden, NotFound, TooManyRequests
 
 from . import db
@@ -23,6 +24,7 @@ from .models import (
     Priority, Rating, RequestStatus as S, ResponseStatus as R, User,
 )
 from .notifications import create_notification
+from . import images
 from .storage import save_upload
 from .validation import coordinates, validate_photos
 
@@ -232,11 +234,11 @@ def create_request(user_id, *, category, description, latitude, longitude, photo
     db.session.add(application)
     db.session.flush()
     for photo in photos:
-        extension = Path(photo.filename).suffix.lower()
-        filename = f'app_{application.id}_{uuid4().hex}{extension}'
-        content_type = 'image/png' if extension == '.png' else 'image/jpeg'
-        save_upload(photo, filename, content_type)
-        db.session.add(ApplicationMedia(application_id=application.id, file_path=filename, file_type=content_type))
+        filename = f'app_{application.id}_{uuid4().hex}.jpg'
+        full, thumb = images.optimize(photo.stream)
+        save_upload(FileStorage(stream=full, filename=filename), filename, 'image/jpeg')
+        save_upload(FileStorage(stream=thumb, filename=filename), images.thumb_name(filename), 'image/jpeg')
+        db.session.add(ApplicationMedia(application_id=application.id, file_path=filename, file_type='image/jpeg'))
     if urgent:
         notify_nearby(application)
     return application

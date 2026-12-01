@@ -4,6 +4,7 @@ import { ChevronLeft, ChevronRight, X } from 'lucide-react';
 import { useEffect, useRef, useState } from 'react';
 import { useTranslation } from '@/lib/i18n';
 import { useStore } from '@/lib/store';
+import { thumbUrl } from '@/lib/categories';
 
 export type GalleryPhoto = { src: string; alt: string };
 
@@ -21,7 +22,7 @@ export default function PhotoGallery({ photos, className = 'flex flex-wrap gap-2
       {photos.map((photo, position) => <button key={photo.src} type="button" onClick={() => setIndex(position)}
         aria-label={t('photo.open', { number: position + 1 })}
         className="cursor-zoom-in rounded-lg focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary">
-        <img src={photo.src} alt={photo.alt} className={thumbClassName} />
+        <img src={thumbUrl(photo.src)} alt={photo.alt} loading="lazy" decoding="async" className={thumbClassName} />
       </button>)}
     </div>
     {index !== null && <PhotoDialog photos={photos} index={index} onIndexChange={setIndex} onClose={() => setIndex(null)} />}

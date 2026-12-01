@@ -89,3 +89,8 @@ export function timeAgo(value?: string | null, now = Date.now()) {
 export function formatDistance(meters: number) {
   return meters < 1000 ? `${Math.max(10, Math.round(meters / 10) * 10)} м` : `${(meters / 1000).toFixed(meters < 10000 ? 1 : 0)} км`;
 }
+
+/** A small preview of an uploaded ad photo for cards and strips; the full photo is for the gallery. */
+export function thumbUrl(src: string) {
+  return src.startsWith('/api/uploads/') && !src.includes('?') ? `${src}?size=thumb` : src;
+}

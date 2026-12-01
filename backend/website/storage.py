@@ -1,4 +1,6 @@
 """Store uploads locally during development or in private Supabase Storage."""
+import threading
+import time
 from pathlib import Path
 from urllib.parse import quote
 
@@ -39,7 +41,7 @@ def save_upload(file, filename, content_type):
     db.session.info.setdefault('new_uploads', []).append(filename)
     if current_app.config.get('SUPABASE_URL'):
         _request('POST', 'object/' + _object_path(filename), data=file.stream,
-                 headers={'Content-Type': content_type, 'x-upsert': 'false'})
+                 headers={'Content-Type': content_type, 'x-upsert': 'false', 'cache-control': 'max-age=31536000'})
     else:
         folder = Path(current_app.config['UPLOAD_FOLDER'])
         folder.mkdir(parents=True, exist_ok=True)
@@ -55,12 +57,56 @@ def delete_upload(filename):
         (Path(current_app.config['UPLOAD_FOLDER']) / filename).unlink(missing_ok=True)
 
 
-def serve_upload(filename):
-    if not current_app.config.get('SUPABASE_URL'):
-        return send_from_directory(current_app.config['UPLOAD_FOLDER'], filename)
-    response = _request('POST', 'object/sign/' + _object_path(filename), json={'expiresIn': 60})
+# Signed links live an hour; one link is reused for 50 minutes so the browser can cache the photo
+# instead of asking Storage for a new signature on every view.
+SIGNED_TTL = 3600
+REUSE_FOR = 3000
+BROWSER_CACHE = 1800
+_signed = {}
+_signed_lock = threading.Lock()
+
+
+def _signed_url(filename):
+    now = time.monotonic()
+    with _signed_lock:
+        cached = _signed.get(filename)
+        if cached and cached[0] and cached[1] > now:
+            return cached[0]
+    response = _request('POST', 'object/sign/' + _object_path(filename), json={'expiresIn': SIGNED_TTL})
     signed_path = response.json()['signedURL']
     prefix = '' if signed_path.startswith('/storage/v1/') else '/storage/v1'
-    result = redirect(current_app.config['SUPABASE_URL'].rstrip('/') + prefix + signed_path)
-    result.headers['Cache-Control'] = 'private, no-store'
+    url = current_app.config['SUPABASE_URL'].rstrip('/') + prefix + signed_path
+    with _signed_lock:
+        if len(_signed) > 5000:
+            _signed.clear()
+        _signed[filename] = (url, now + REUSE_FOR)
+    return url
+
+
+def upload_exists(filename):
+    """Whether a stored file exists (used for previews that older photos do not have)."""
+    if not current_app.config.get('SUPABASE_URL'):
+        _object_path(filename)
+        return (Path(current_app.config['UPLOAD_FOLDER']) / filename).is_file()
+    now = time.monotonic()
+    with _signed_lock:
+        cached = _signed.get(filename)
+        if cached and cached[1] > now:
+            return cached[0] is not None
+    try:
+        _signed_url(filename)
+        return True
+    except ServiceUnavailable:
+        with _signed_lock:
+            _signed[filename] = (None, now + REUSE_FOR)
+        return False
+
+
+def serve_upload(filename):
+    if not current_app.config.get('SUPABASE_URL'):
+        response = send_from_directory(current_app.config['UPLOAD_FOLDER'], filename, max_age=BROWSER_CACHE)
+        response.headers['Cache-Control'] = f'private, max-age={BROWSER_CACHE}'
+        return response
+    result = redirect(_signed_url(filename))
+    result.headers['Cache-Control'] = f'private, max-age={BROWSER_CACHE}'
     return result
