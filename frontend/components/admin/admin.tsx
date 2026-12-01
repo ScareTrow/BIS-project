@@ -4,7 +4,8 @@ import CategoryBadge from '@/components/common/CategoryBadge';
 import PhotoGallery from '@/components/common/PhotoGallery';
 import { Badge } from '@/components/ui/Badge';
 import { Button } from '@/components/ui/Button';
-import { SosBadge, StatusBadge } from '@/components/ui/StatusBadge';
+import { StatusBadge } from '@/components/ui/StatusBadge';
+import { KindBadge, UrgentBadge } from '@/components/ad/AdBadges';
 import { apiClient, errorText, type Application } from '@/lib/api';
 import { formatDate, fullName } from '@/lib/categories';
 import { useStore } from '@/lib/store';
@@ -27,15 +28,17 @@ export function useRequireModerator(): boolean {
   return !authLoading && !!user?.isAdmin;
 }
 
-/** One request with every moderator decision inline: approve, reject with reason, priority, SOS check. */
+/** One ad with every moderator decision inline. Publication state and moderation state are shown apart. */
 export function ModerationCard({ application, onChange }: { application: Application; onChange: (next: Application) => void }) {
   const [reason, setReason] = useState('');
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState('');
   const a = application;
   const actions = a.actions || [];
+  const published = a.status === 'open' || a.status === 'in_progress';
 
   async function run(action: Parameters<typeof apiClient.moderate>[1], body?: object) {
+    if (busy) return;
     setBusy(true);
     setError('');
     try {
@@ -45,36 +48,34 @@ export function ModerationCard({ application, onChange }: { application: Applica
     finally { setBusy(false); }
   }
 
-  return <article className={`card space-y-3 ${a.is_sos ? 'border-red-300' : ''}`}>
+  return <article className={`card space-y-3 ${a.urgent ? 'border-red-300' : ''}`}>
     <div className="flex flex-wrap items-center gap-2">
+      <KindBadge kind={a.kind} />
+      {a.urgent && <UrgentBadge />}
       <CategoryBadge category={a.category} />
-      <StatusBadge status={a.status} />
-      {a.is_sos && <SosBadge reviewed={a.sos_reviewed} />}
-      {a.priority === 'high' && <Badge tone="danger">Высокий приоритет</Badge>}
-      {a.is_false_call && <Badge tone="danger">Ложная</Badge>}
+      {a.status === 'pending'
+        ? <Badge tone="warning">Ожидает публикации</Badge>
+        : published && !a.hidden ? <Badge tone="info">Опубликовано</Badge> : <StatusBadge status={a.status} />}
+      {a.status !== 'pending' && a.reviewed === false && published && <Badge tone="danger">Не проверено</Badge>}
+      {a.hidden && <Badge tone="neutral">Скрыто как неактуальное</Badge>}
+      {a.is_false_call && <Badge tone="danger">Ложное</Badge>}
     </div>
     <p className="whitespace-pre-line break-words">{a.description}</p>
     <PhotoGallery photos={a.photos.map((src, i) => ({ src, alt: `Фото ${i + 1}` }))} />
     <p className="text-sm text-gray-600">
       <Link href={`/users/${a.creator.id}`} className="text-primary hover:underline">{fullName(a.creator)}</Link>
-      {' · '}{formatDate(a.date)}{(a.address || a.city) && <> · {a.address || a.city}</>}
-      {' · '}<Link href={`/applications/${a.public_id}`} className="text-primary hover:underline">открыть</Link>
+      {' · '}{formatDate(a.created_at || a.date)}{(a.address || a.city) && <> · {a.address || a.city}</>}
+      {a.kind === 'need' && <> · помощников: {a.accepted_count}/{a.helpers_needed}</>}
+      {' · '}<Link href={`?ad=${a.public_id}`} scroll={false} className="text-primary hover:underline">открыть</Link>
     </p>
     {a.rejection_reason && <p className="text-sm text-red-800">Причина: {a.rejection_reason}</p>}
-    <div className="flex flex-wrap gap-2">
-      {actions.includes('approve') && <Button size="sm" busy={busy} onClick={() => run('approve')}>Одобрить</Button>}
-      {actions.includes('confirm_sos') && <Button size="sm" busy={busy} onClick={() => run('confirm-sos')}>SOS проверен</Button>}
-      {actions.includes('set_priority') && <Button size="sm" variant="secondary" busy={busy}
-        onClick={() => run('priority', { priority: a.priority === 'high' ? 'normal' : 'high' })}>
-        {a.priority === 'high' ? 'Обычный приоритет' : 'Высокий приоритет'}
-      </Button>}
-    </div>
+    {actions.includes('approve') && <Button size="sm" busy={busy} onClick={() => run('approve')}>{a.status === 'pending' ? 'Одобрить и опубликовать' : 'Проверено'}</Button>}
     {actions.includes('reject') && <div className="flex flex-col gap-2 sm:flex-row">
       <input className="form-input" aria-label="Причина отклонения" placeholder="Причина отклонения (увидит автор)" maxLength={1000}
         value={reason} onChange={event => setReason(event.target.value)} />
       <Button size="sm" variant="danger" busy={busy} disabled={reason.trim().length < 3} onClick={() => run('reject', { reason })}>Отклонить</Button>
       {actions.includes('mark_false') && <Button size="sm" variant="ghost" busy={busy}
-        onClick={() => run('mark-false', { reason: reason.trim() || 'Ложная заявка' })}>Ложная</Button>}
+        onClick={() => run('mark-false', { reason: reason.trim() || 'Ложное объявление' })}>Ложное</Button>}
     </div>}
     {error && <p role="alert" className="text-sm text-danger-dark">{error}</p>}
   </article>;

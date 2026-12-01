@@ -1,165 +1,186 @@
 'use client';
 
-import MapView from '@/components/home/MapView';
-import ListView from '@/components/home/ListView';
-import ResourceDetails from '@/components/home/ResourceDetails';
-import SOSDialog from '@/components/home/SOSDialog';
-import CategoryBadge from '@/components/common/CategoryBadge';
-import { useCurrentLocation } from '@/components/common/CurrentLocationControl';
-import { Button, buttonClassName } from '@/components/ui/Button';
-import { PageContainer } from '@/components/ui/PageContainer';
-import { Select } from '@/components/ui/Select';
-import { apiClient, Application, ApplicationCategory, Resource } from '@/lib/api';
-import { ALL_CATEGORIES, CATEGORY_META, CITIES } from '@/lib/categories';
+import AdCard, { AdCardSkeleton } from '@/components/ad/AdCard';
+import { CategoryBar, FiltersButton, KindSwitch, ViewToggle } from '@/components/feed/FeedControls';
+import FiltersPanel from '@/components/feed/FiltersPanel';
+import MapPane from '@/components/feed/MapPane';
+import { apiClient, type Application } from '@/lib/api';
+import { CITIES } from '@/lib/categories';
+import { useCreate } from '@/lib/create';
+import { DEFAULT_FILTERS, useFeed } from '@/lib/feed';
+import { distanceMeters } from '@/lib/geo';
 import { getCityByName, nearestCity } from '@/lib/kazakhstanCities';
-import { useGeo } from '@/lib/geo';
+import { loginHref, useAdParam } from '@/lib/links';
+import { useNearby } from '@/lib/nearby';
 import { useStore } from '@/lib/store';
-import { AlertCircle, HandHeart, List, Map as MapIcon, PackageOpen } from 'lucide-react';
-import Link from 'next/link';
+import { SearchX, WifiOff } from 'lucide-react';
 import { useRouter, useSearchParams } from 'next/navigation';
-import { Suspense, useEffect, useMemo, useRef, useState } from 'react';
+import { Suspense, useCallback, useEffect, useMemo, useRef, useState } from 'react';
 
-type Tab = 'requests' | 'resources';
-type View = 'map' | 'list';
-const KAZAKHSTAN: [number, number] = [48.0, 67.0];
+const PAGE = 24;
 
 export default function HomePage() {
   return <Suspense><Home /></Suspense>;
 }
 
+type Load = 'loading' | 'ready' | 'error';
+
 function Home() {
   const router = useRouter();
   const params = useSearchParams();
   const { user, authLoading } = useStore();
-  const [tab, setTab] = useState<Tab>(params.get('tab') === 'resources' ? 'resources' : 'requests');
-  const [view, setView] = useState<View>('map');
-  const [city, setCity] = useState<string>('all');
-  const [category, setCategory] = useState<ApplicationCategory | 'all'>('all');
-  const [applications, setApplications] = useState<Application[]>([]);
-  const [resources, setResources] = useState<Resource[]>([]);
-  const [loading, setLoading] = useState(true);
-  const [error, setError] = useState(false);
-  const [revision, setRevision] = useState(0);
-  const [showSOS, setShowSOS] = useState(false);
-  const [focus, setFocus] = useState<[number, number] | null>(null);
-  const location = useCurrentLocation();
+  const feed = useFeed();
+  const { city, category, kind, filters, view, revision, hydrated } = feed;
+  const { position } = useNearby();
+  const picking = useCreate(state => state.picking);
+  const startCreate = useCreate(state => state.start);
+  const { href, open } = useAdParam();
+  const [items, setItems] = useState<Application[]>([]);
+  const [load, setLoad] = useState<Load>('loading');
+  const [offline, setOffline] = useState(false);
+  const [showFilters, setShowFilters] = useState(false);
+  const [shown, setShown] = useState(PAGE);
+  const [reloadKey, setReloadKey] = useState(0);
 
-  // Open on a whole city: the profile city, else the city the user is in (shared geolocation).
-  // Any city can be chosen afterwards and is then kept.
-  const chosen = useRef(false);
-  const here = useGeo(state => state.position);
-  useEffect(() => {
-    if (authLoading || chosen.current) return;
-    if (user?.city && CITIES.includes(user.city)) { setCity(user.city); return; }
-    const nearby = here && nearestCity(here[0], here[1]);
-    if (nearby && CITIES.includes(nearby.name)) setCity(nearby.name);
-  }, [authLoading, user?.city, here]);
+  useEffect(() => { feed.hydrate(); }, [feed]);
 
+  // The first visit opens on the profile city, else the city the user is in. A chosen city is kept.
   useEffect(() => {
-    if (params.get('sos') === '1' && user?.is_authenticated) {
-      setShowSOS(true);
-      router.replace('/', { scroll: false });
-    }
-  }, [params, router, user?.is_authenticated]);
+    if (authLoading || !hydrated || useFeed.getState().cityChosen) return;
+    if (user?.city && CITIES.includes(user.city)) { feed.setCity(user.city, false); return; }
+    const near = position && nearestCity(position[0], position[1]);
+    if (near && CITIES.includes(near.name)) feed.setCity(near.name, false);
+  }, [authLoading, hydrated, user?.city, position, feed]);
 
+  // Links: ?create=1|need|offer opens the form (after login for guests); ?tab=resources is the old offers tab.
   useEffect(() => {
-    if (authLoading) return;
+    const create = params.get('create');
+    const tab = params.get('tab');
+    if (tab === 'resources') { feed.setKind('offer'); router.replace('/', { scroll: false }); }
+    if (!create || authLoading) return;
+    if (!user?.is_authenticated) { router.replace(loginHref('/?create=1')); return; }
+    startCreate(create === 'need' || create === 'offer' ? create : null);
+    router.replace('/', { scroll: false });
+  }, [params, authLoading, user?.is_authenticated, startCreate, router, feed]);
+
+  // One list for the feed and the map: it does not depend on the map position or the sort order.
+  useEffect(() => {
+    if (authLoading || !hydrated) return;
     const controller = new AbortController();
-    const filters = { city: city === 'all' ? undefined : city, category: category === 'all' ? undefined : category, limit: 500 };
-    setLoading(true);
-    setError(false);
-    const load = tab === 'requests'
-      ? apiClient.getApplications(filters, controller.signal).then(data => setApplications(data.items))
-      : apiClient.getResources(filters, controller.signal).then(data => setResources(data.items));
-    load.catch(() => { if (!controller.signal.aborted) setError(true); })
-      .finally(() => { if (!controller.signal.aborted) setLoading(false); });
+    setLoad(current => current === 'ready' && items.length ? 'ready' : 'loading');
+    apiClient.getApplications({
+      city: city === 'all' ? undefined : city, category: category === 'all' ? undefined : category,
+      kind: kind === 'all' ? undefined : kind, urgent: filters.urgentOnly, limit: 1000,
+    }, controller.signal).then(data => {
+      setItems(data.items);
+      setLoad('ready');
+      setShown(PAGE);
+    }).catch(() => { if (!controller.signal.aborted) setLoad('error'); });
     return () => controller.abort();
-  }, [authLoading, tab, city, category, revision]);
+  // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [authLoading, hydrated, city, category, kind, filters.urgentOnly, revision, reloadKey, user?.id]);
+
+  useEffect(() => {
+    const update = () => setOffline(!navigator.onLine);
+    const online = () => { setOffline(false); setReloadKey(value => value + 1); };
+    update();
+    window.addEventListener('offline', update);
+    window.addEventListener('online', online);
+    return () => { window.removeEventListener('offline', update); window.removeEventListener('online', online); };
+  }, []);
+
+  const distances = useMemo(() => {
+    const result = new Map<number, number>();
+    if (position && user?.is_authenticated) for (const ad of items) result.set(ad.id, distanceMeters(position, [ad.latitude, ad.longitude]));
+    return result;
+  }, [items, position, user?.is_authenticated]);
+
+  // Distance filter: map and list. Sort: list only.
+  const visible = useMemo(() => filters.radius && distances.size
+    ? items.filter(ad => (distances.get(ad.id) ?? Infinity) <= filters.radius * 1000) : items, [items, distances, filters.radius]);
+  const sorted = useMemo(() => {
+    const list = visible.slice();
+    if (filters.sort === 'near' && distances.size) list.sort((a, b) => (distances.get(a.id) ?? 0) - (distances.get(b.id) ?? 0));
+    else if (filters.sort === 'old') list.sort((a, b) => a.date.localeCompare(b.date));
+    else list.sort((a, b) => b.date.localeCompare(a.date));
+    return list;
+  }, [visible, filters.sort, distances]);
+
+  const filtered = category !== 'all' || kind !== 'all' || (Object.keys(DEFAULT_FILTERS) as (keyof typeof DEFAULT_FILTERS)[]).some(key => filters[key] !== DEFAULT_FILTERS[key]);
+  const resetFilters = () => { feed.setCategory('all'); feed.setKind('all'); feed.setFilters(DEFAULT_FILTERS); };
+  const create = () => user?.is_authenticated ? startCreate() : router.push(loginHref('/?create=1'));
+  const mapMode = picking || view === 'map';
+
+  const sentinel = useRef<HTMLDivElement>(null);
+  useEffect(() => {
+    const element = sentinel.current;
+    if (!element || mapMode || typeof IntersectionObserver === 'undefined') return;
+    const observer = new IntersectionObserver(entries => {
+      if (entries[0]?.isIntersecting) setShown(current => current + PAGE);
+    }, { rootMargin: '600px' });
+    observer.observe(element);
+    return () => observer.disconnect();
+  }, [mapMode, sorted.length]);
 
   const cityPoint = city === 'all' ? null : getCityByName(city);
-  const center = useMemo<[number, number]>(() => focus || (cityPoint ? [cityPoint.lat, cityPoint.lng] : KAZAKHSTAN),
-    [focus, cityPoint]);
-  const count = tab === 'requests' ? applications.length : resources.length;
-  const loginFirst = (next: string) => `/login?next=${encodeURIComponent(next)}`;
+  const openAd = useCallback((ad: Application) => open(ad.public_id), [open]);
 
-  return <PageContainer>
-    <section className="space-y-4">
-      <div>
-        <h1 className="text-2xl font-bold text-gray-900 sm:text-3xl">Взаимопомощь рядом</h1>
-        <p className="mt-1 text-gray-600">Попросите о помощи или помогите тем, кто рядом. Один аккаунт для всего.</p>
-      </div>
-      <div className="flex flex-wrap gap-3">
-        <Link href={user?.is_authenticated ? '/applications/new' : loginFirst('/applications/new')} className={buttonClassName()}>
-          <HandHeart aria-hidden="true" className="h-4 w-4" />Создать заявку
-        </Link>
-        <Link href={user?.is_authenticated ? '/resources/new' : loginFirst('/resources/new')} className={buttonClassName({ variant: 'secondary' })}>
-          <PackageOpen aria-hidden="true" className="h-4 w-4" />Предложить ресурс
-        </Link>
-        {user?.is_authenticated
-          ? <Button variant="danger" onClick={() => setShowSOS(true)}><AlertCircle aria-hidden="true" className="h-4 w-4" />SOS</Button>
-          : <Link href={loginFirst('/?sos=1')} className={buttonClassName({ variant: 'danger' })}><AlertCircle aria-hidden="true" className="h-4 w-4" />SOS</Link>}
-      </div>
-    </section>
-
-    {showSOS && <SOSDialog onClose={() => setShowSOS(false)} onCreated={point => {
-      setShowSOS(false);
-      setTab('requests');
-      setCategory('all');
-      setFocus(point);
-      setRevision(value => value + 1);
-    }} />}
-
-    <section className="card space-y-4" aria-label="Заявки и ресурсы">
-      <div className="flex flex-wrap items-center justify-between gap-3">
-        <div role="tablist" aria-label="Что показать" className="inline-flex rounded-lg border bg-gray-50 p-1">
-          {([['requests', 'Заявки'], ['resources', 'Ресурсы']] as const).map(([value, label]) =>
-            <button key={value} role="tab" type="button" aria-selected={tab === value}
-              onClick={() => { setTab(value); setFocus(null); }}
-              className={`rounded-md px-4 py-2 text-sm font-semibold ${tab === value ? 'bg-white text-primary shadow-sm' : 'text-gray-600'}`}>
-              {label}
-            </button>)}
+  return <div className="container mx-auto px-4 pt-3 md:pt-5">
+    {!picking && <div className="space-y-3">
+      <CategoryBar />
+      <div className="flex items-center gap-2">
+        <div className="-mx-1 min-w-0 flex-1 overflow-x-auto px-1 [scrollbar-width:none] [&::-webkit-scrollbar]:hidden"><KindSwitch /></div>
+        <div className="relative shrink-0">
+          <FiltersButton expanded={showFilters} onClick={() => setShowFilters(value => !value)} />
+          {showFilters && <FiltersPanel onClose={() => setShowFilters(false)} />}
         </div>
-        <div className="inline-flex rounded-lg border bg-gray-50 p-1" aria-label="Вид">
-          {([['map', 'Карта', MapIcon], ['list', 'Список', List]] as const).map(([value, label, Icon]) =>
-            <button key={value} type="button" aria-pressed={view === value} onClick={() => setView(value)}
-              className={`inline-flex items-center gap-1.5 rounded-md px-3 py-2 text-sm font-semibold ${view === value ? 'bg-white text-primary shadow-sm' : 'text-gray-600'}`}>
-              <Icon aria-hidden="true" className="h-4 w-4" />{label}
-            </button>)}
+        <ViewToggle />
+      </div>
+    </div>}
+
+    {offline && <p role="status" className="mt-3 flex items-center gap-2 rounded-lg bg-gray-900 px-3 py-2 text-sm text-white">
+      <WifiOff aria-hidden="true" className="h-4 w-4" />Нет подключения к интернету. Показываем то, что уже загружено.
+    </p>}
+    {load === 'error' && !offline && <p role="alert" className="mt-3 rounded-lg bg-red-50 px-3 py-2 text-sm text-red-900">
+      Не удалось обновить объявления.{' '}
+      <button type="button" className="font-semibold underline" onClick={() => setReloadKey(value => value + 1)}>Повторить</button>
+    </p>}
+
+    {mapMode
+      ? <div className="mt-3 h-[calc(100dvh-14.5rem)] min-h-[320px] md:h-[calc(100dvh-12.5rem)]" style={picking ? { height: 'calc(100dvh - 9rem)' } : undefined}>
+          <MapPane items={visible} onOpen={openAd} cityPoint={cityPoint ? [cityPoint.lat, cityPoint.lng] : null} city={city}
+            onShowList={() => feed.setView('list')} />
         </div>
-      </div>
+      : <section aria-label="Объявления" className="mt-4 pb-6">
+          {load === 'loading' && !items.length
+            ? <ul className="grid grid-cols-1 gap-3 sm:grid-cols-2 sm:gap-4 lg:grid-cols-3 xl:grid-cols-4" aria-busy="true">
+                {Array.from({ length: 8 }, (_, i) => <li key={i}><AdCardSkeleton /></li>)}
+              </ul>
+            : sorted.length
+              ? <>
+                  <ul className="grid grid-cols-1 gap-3 sm:grid-cols-2 sm:gap-4 lg:grid-cols-3 xl:grid-cols-4">
+                    {sorted.slice(0, shown).map(ad => <li key={ad.id} className="min-w-0">
+                      <AdCard ad={ad} href={href(ad.public_id)} distance={distances.get(ad.id)} />
+                    </li>)}
+                  </ul>
+                  {shown < sorted.length && <div ref={sentinel} className="py-6 text-center">
+                    <button type="button" className="text-sm font-semibold text-primary" onClick={() => setShown(current => current + PAGE)}>Показать ещё</button>
+                  </div>}
+                </>
+              : load === 'ready' && (filtered
+                  ? <Empty icon title="Ничего не найдено" text="Попробуйте изменить или сбросить фильтры."
+                      action={<button type="button" onClick={resetFilters} className="rounded-full bg-primary px-5 py-2.5 text-sm font-semibold text-white hover:bg-primary-dark">Сбросить фильтры</button>} />
+                  : <Empty title="Пока нет объявлений" text={city === 'all' ? 'Станьте первым, кто попросит или предложит помощь.' : `В городе ${city} пока нет объявлений. Создайте первое.`}
+                      action={<button type="button" onClick={create} className="rounded-full bg-primary px-5 py-2.5 text-sm font-semibold text-white hover:bg-primary-dark">Создать объявление</button>} />)}
+        </section>}
+  </div>;
+}
 
-      <div className="grid gap-3 sm:grid-cols-2 lg:max-w-xl">
-        <Select label="Город" value={city} onChange={value => { chosen.current = true; setFocus(null); setCity(value); }}
-          options={[{ value: 'all', label: 'Все города' }, ...CITIES.map(name => ({ value: name, label: name }))]} />
-        <Select label="Категория" value={category} onChange={setCategory}
-          options={[{ value: 'all' as const, label: 'Все категории' }, ...ALL_CATEGORIES.map(value => ({ value, label: CATEGORY_META[value].label }))]} />
-      </div>
-
-      {tab === 'requests' && <p className="text-sm text-gray-600">
-        Точка заявки видна всем. Красным отмечены SOS и срочные заявки. Откликнуться можно на странице заявки.
-      </p>}
-      {tab === 'resources' && <p className="text-sm text-gray-600">
-        Ресурсы — бесплатные предложения помощи и вещей. Свяжитесь с владельцем напрямую.
-      </p>}
-      {error && <p role="alert" className="text-danger-dark">Не удалось загрузить данные.{' '}
-        <button type="button" className="underline" onClick={() => setRevision(value => value + 1)}>Повторить</button></p>}
-      {loading && <p role="status" className="text-gray-600">Загрузка…</p>}
-      {!loading && !error && count === 0 && <p className="text-gray-600">
-        {tab === 'requests' ? 'Открытых заявок по этим фильтрам нет.' : 'Ресурсов по этим фильтрам нет.'}
-        {city !== 'all' && <> <button type="button" className="text-primary underline" onClick={() => { chosen.current = true; setCity('all'); }}>Показать все города</button></>}
-      </p>}
-
-      {view === 'map'
-        ? <MapView center={center} zoom={city === 'all' && !focus ? 5 : 12} location={location}
-            applications={tab === 'requests' ? applications : []} resources={tab === 'resources' ? resources : []} />
-        : tab === 'requests'
-          ? <ListView applications={applications} />
-          : <ul className="grid grid-cols-1 gap-4 md:grid-cols-2 lg:grid-cols-3">
-              {resources.map(resource => <li key={resource.id} className="card space-y-2">
-                <CategoryBadge category={resource.category} />
-                <ResourceDetails resource={resource} />
-              </li>)}
-            </ul>}
-    </section>
-  </PageContainer>;
+function Empty({ title, text, action, icon }: { title: string; text: string; action: React.ReactNode; icon?: boolean }) {
+  return <div className="mx-auto flex max-w-sm flex-col items-center gap-3 py-16 text-center">
+    {icon && <SearchX aria-hidden="true" className="h-10 w-10 text-gray-300" />}
+    <h2 className="text-lg font-semibold text-gray-900">{title}</h2>
+    <p className="text-sm text-gray-600">{text}</p>
+    {action}
+  </div>;
 }

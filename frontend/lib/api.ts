@@ -1,10 +1,13 @@
 import axios from 'axios';
 
 export type ApplicationCategory = 'food' | 'clothing' | 'household' | 'delivery' | 'health';
-export type RequestStatus = 'pending' | 'open' | 'completed' | 'rejected' | 'cancelled';
-export type ResponseStatus = 'pending' | 'accepted' | 'declined' | 'withdrawn' | 'cancelled' | 'completed';
+export type AdKind = 'need' | 'offer';
+export type RequestStatus = 'pending' | 'open' | 'in_progress' | 'completed' | 'rejected' | 'cancelled';
+export type ResponseStatus = 'pending' | 'accepted' | 'declined' | 'withdrawn' | 'cancelled' | 'completed' | 'excluded';
 export type Priority = 'normal' | 'high';
-export type RequestAction = 'approve' | 'reject' | 'complete' | 'cancel' | 'confirm_sos' | 'set_priority' | 'mark_false' | 'respond';
+export type RequestAction = 'approve' | 'reject' | 'complete' | 'cancel' | 'close_recruitment' | 'reopen' | 'set_helpers'
+  | 'confirm' | 'restore' | 'mark_false' | 'respond' | 'reserve' | 'report';
+export type AuthorAction = 'complete' | 'cancel' | 'close-recruitment' | 'reopen' | 'confirm' | 'restore';
 export type ApplicationRef = string | number;
 
 export interface Person {
@@ -25,25 +28,20 @@ export interface ResponseItem {
   rated: boolean; can_rate: boolean;
 }
 
+/** One ad: «Нужна помощь» (kind need) or «Предлагаю помощь» (kind offer). */
 export interface Application {
-  id: number; public_id: string; category: ApplicationCategory; category_name: string;
+  id: number; public_id: string; kind: AdKind; category: ApplicationCategory; category_name: string;
   description: string; latitude: number; longitude: number; address?: string | null; city?: string | null;
-  status: RequestStatus; priority: Priority; is_sos: boolean; sos_reviewed: boolean;
+  status: RequestStatus; priority: Priority; urgent: boolean; is_sos?: boolean; hidden: boolean;
+  helpers_needed: number; accepted_count: number;
   date: string; photos: string[]; creator: Person; is_own: boolean;
-  response_count: number; accepted_count: number;
+  // author and moderators only
+  response_count?: number; new_responses?: number; reviewed?: boolean; created_at?: string;
   // detail only
-  created_via?: string; closed_at?: string | null; actions?: RequestAction[];
-  my_response?: { id: number; status: ResponseStatus } | null;
-  author_contact?: { phone: string | null }; contact_consent?: boolean;
+  closed_at?: string | null; actions?: RequestAction[];
+  my_response?: { id: number; status: ResponseStatus; can_rate?: boolean } | null;
+  author_contact?: { phone: string | null };
   rejection_reason?: string | null; is_false_call?: boolean; responses?: ResponseItem[];
-}
-
-export interface Resource {
-  id: number; name: string; category: ApplicationCategory; category_name: string;
-  description?: string | null; address?: string | null; city?: string | null;
-  latitude: number; longitude: number; status: 'active' | 'removed' | 'taken_down';
-  photos: string[]; created_at: string; owner: Person; is_own: boolean;
-  owner_contact?: { phone: string | null }; removal_reason?: string | null;
 }
 
 export interface Notification {
@@ -82,7 +80,8 @@ const get = <T>(path: string, params?: object, signal?: AbortSignal): Promise<T>
 const post = <T>(path: string, body?: unknown): Promise<T> => http.post<T>(path, body).then(r => r.data);
 const act = (path: string, body?: unknown) => post<Mutation>(path, body).then(r => r.application);
 
-export interface ListFilters { city?: string; category?: string; limit?: number; offset?: number }
+export interface ListFilters { city?: string; category?: string; kind?: string; urgent?: boolean; limit?: number; offset?: number }
+export interface CreatedAd { id: number; public_id: string; status: RequestStatus; kind: AdKind; repeated?: boolean }
 
 export const apiClient = {
   // session
@@ -92,26 +91,22 @@ export const apiClient = {
   getSession: () => get<{ user: User }>('/auth/session'),
   getMeta: () => get<{ categories: { code: ApplicationCategory; name: string }[]; cities: string[] }>('/meta'),
 
-  // requests
+  // ads
   getApplications: (filters: ListFilters, signal?: AbortSignal) =>
-    get<Items<Application>>('/applications', filters, signal),
+    get<Items<Application>>('/applications', { ...filters, urgent: filters.urgent ? 1 : undefined }, signal),
   getApplication: (ref: ApplicationRef) => get<Application>('/applications/' + ref),
-  createApplication: (data: FormData) => post<{ id: number; public_id: string; status: RequestStatus }>('/applications', data),
-  createSOS: (data: FormData) => post<{ id: number; public_id: string; status: RequestStatus }>('/sos', data),
+  createApplication: (data: FormData) => post<CreatedAd>('/applications', data),
   respond: (ref: ApplicationRef) => act(`/applications/${ref}/respond`),
+  reserve: (ref: ApplicationRef) => act(`/applications/${ref}/reserve`),
+  authorAction: (ref: ApplicationRef, action: AuthorAction) => act(`/applications/${ref}/${action}`),
   complete: (ref: ApplicationRef) => act(`/applications/${ref}/complete`),
   cancel: (ref: ApplicationRef) => act(`/applications/${ref}/cancel`),
-  decide: (ref: ApplicationRef, responseId: number, action: 'accept' | 'decline' | 'withdraw') =>
+  setHelpers: (ref: ApplicationRef, helpers_needed: number) => act(`/applications/${ref}/helpers`, { helpers_needed }),
+  report: (ref: ApplicationRef, reason: string) => act(`/applications/${ref}/report`, { reason }),
+  decide: (ref: ApplicationRef, responseId: number, action: 'accept' | 'decline' | 'withdraw' | 'exclude') =>
     act(`/applications/${ref}/responses/${responseId}/${action}`),
   rate: (ref: ApplicationRef, responseId: number, score: number, comment?: string) =>
     act(`/applications/${ref}/responses/${responseId}/rate`, { score, comment }),
-
-  // resources
-  getResources: (filters: ListFilters, signal?: AbortSignal) => get<Items<Resource>>('/resources', filters, signal),
-  getResource: (id: number) => get<Resource>('/resources/' + id),
-  createResource: (data: FormData) => post<Resource>('/resources', data),
-  removeResource: (id: number) => post<Resource>(`/resources/${id}/remove`),
-  myResources: () => get<Items<Resource>>('/resources/mine'),
 
   // profile
   getProfile: () => get<{ user: User }>('/profile'),
@@ -136,12 +131,10 @@ export const apiClient = {
   unlinkTelegram: () => http.delete<{ user: User }>('/telegram/link').then(r => r.data),
 
   // moderation
-  adminCounts: () => get<{ pending: number; unreviewed_sos: number }>('/admin/counts'),
-  adminApplications: (status: string, q = '') => get<Items<Application>>('/admin/applications', { status, q, limit: 200 }),
-  moderate: (ref: ApplicationRef, action: 'approve' | 'reject' | 'mark-false' | 'confirm-sos' | 'priority', body?: object) =>
+  adminCounts: () => get<{ pending: number; unreviewed_urgent: number }>('/admin/counts'),
+  adminApplications: (status: string, q = '', kind = '') => get<Items<Application>>('/admin/applications', { status, q, kind, limit: 200 }),
+  moderate: (ref: ApplicationRef, action: 'approve' | 'reject' | 'mark-false', body?: object) =>
     act(`/admin/applications/${ref}/${action}`, body),
-  adminResources: (status = 'active') => get<Items<Resource>>('/admin/resources', { status }),
-  takeDownResource: (id: number, reason: string) => post<Resource>(`/admin/resources/${id}/take-down`, { reason }),
   adminUsers: (q = '') => get<Items<AdminUser>>('/admin/users', { q }),
   blockUser: (id: number, reason: string, days: number) => post<AdminUser>(`/admin/users/${id}/block`, { reason, days }),
   unblockUser: (id: number) => post<AdminUser>(`/admin/users/${id}/unblock`),

@@ -6,29 +6,32 @@ import { apiClient, type Application } from '@/lib/api';
 import { REQUEST_STATUS } from '@/lib/categories';
 import { useEffect, useState } from 'react';
 
-const STATUSES = ['all', 'pending', 'open', 'completed', 'rejected', 'cancelled'] as const;
+const STATUSES = ['all', 'pending', 'open', 'in_progress', 'hidden', 'completed', 'rejected', 'cancelled'] as const;
+const KINDS = [['', 'Все типы'], ['need', 'Нужна помощь'], ['offer', 'Предлагаю помощь']] as const;
 
 export default function AdminApplications() {
   const allowed = useRequireModerator();
   const [status, setStatus] = useState<(typeof STATUSES)[number]>('open');
   const [query, setQuery] = useState('');
+  const [kind, setKind] = useState<'' | 'need' | 'offer'>('');
   const [items, setItems] = useState<Application[] | null>(null);
 
   useEffect(() => {
     if (!allowed) return;
     setItems(null);
     const timer = window.setTimeout(() => {
-      apiClient.adminApplications(status, query).then(data => setItems(data.items)).catch(() => setItems([]));
+      apiClient.adminApplications(status, query, kind).then(data => setItems(data.items)).catch(() => setItems([]));
     }, 250);
     return () => window.clearTimeout(timer);
-  }, [allowed, status, query]);
+  }, [allowed, status, query, kind]);
 
   if (!allowed) return null;
   return <div className="space-y-4">
-    <h1 className="text-2xl font-bold">Все заявки</h1>
-    <div className="grid gap-3 sm:grid-cols-2 lg:max-w-2xl">
+    <h1 className="text-2xl font-bold">Все объявления</h1>
+    <div className="grid gap-3 sm:grid-cols-3 lg:max-w-3xl">
       <Select label="Статус" value={status} onChange={setStatus}
-        options={STATUSES.map(value => ({ value, label: value === 'all' ? 'Все' : REQUEST_STATUS[value].label }))} />
+        options={STATUSES.map(value => ({ value, label: value === 'all' ? 'Все' : value === 'hidden' ? 'Скрытые как неактуальные' : REQUEST_STATUS[value].label }))} />
+      <Select label="Тип" value={kind} onChange={setKind} options={KINDS.map(([value, label]) => ({ value, label }))} />
       <label className="form-field">Поиск по описанию
         <input className="form-input" value={query} onChange={event => setQuery(event.target.value)} />
       </label>

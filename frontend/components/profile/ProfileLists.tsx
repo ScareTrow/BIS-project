@@ -3,12 +3,10 @@
 import { ChevronRight } from 'lucide-react';
 import Link from 'next/link';
 import { useState, type ReactNode } from 'react';
-import ResourceDetails from '@/components/home/ResourceDetails';
-import { InlineConfirm } from '@/components/ui/ActionFeedback';
 import { buttonClassName } from '@/components/ui/Button';
-import { Modal } from '@/components/ui/Modal';
-import type { Application, RequestStatus, Resource, ResponseStatus } from '@/lib/api';
-import { CATEGORY_META, formatDate, REQUEST_STATUS, RESPONSE_STATUS } from '@/lib/categories';
+import type { Application, RequestStatus, ResponseStatus } from '@/lib/api';
+import { adStatus, CATEGORY_META, formatDate, KIND_META, RESERVATION_STATUS, RESPONSE_STATUS } from '@/lib/categories';
+import { useAdParam } from '@/lib/links';
 
 export type ResponseEntry = { response: { id: number; status: ResponseStatus }; application: Application };
 type Tone = 'neutral' | 'info' | 'success' | 'warning' | 'danger';
@@ -24,13 +22,13 @@ const TONE: Record<Tone, string> = {
 
 /** Only statuses that ask for attention get a colour; the rest stay plain grey text. */
 const REQUEST_TONE: Record<RequestStatus, Tone> = {
-  pending: 'warning', open: 'neutral', completed: 'success', rejected: 'danger', cancelled: 'neutral',
+  pending: 'warning', open: 'neutral', in_progress: 'info', completed: 'success', rejected: 'danger', cancelled: 'neutral',
 };
 const RESPONSE_TONE: Record<ResponseStatus, Tone> = {
-  pending: 'warning', accepted: 'info', completed: 'success', declined: 'neutral', withdrawn: 'neutral', cancelled: 'neutral',
+  pending: 'warning', accepted: 'info', completed: 'success', declined: 'neutral', withdrawn: 'neutral', cancelled: 'neutral', excluded: 'neutral',
 };
 
-const isCurrentRequest = (status: RequestStatus) => status === 'pending' || status === 'open';
+const isCurrentRequest = (status: RequestStatus) => status === 'pending' || status === 'open' || status === 'in_progress';
 const isCurrentResponse = ({ response, application }: ResponseEntry) =>
   (response.status === 'pending' || response.status === 'accepted') && isCurrentRequest(application.status);
 
@@ -68,12 +66,17 @@ function Row({ title, urgent, status, meta, detail, children }: {
 const ROW = 'flex items-center gap-3 px-3 py-3 sm:px-4';
 
 function ApplicationRow({ application, status }: { application: Application; status: ReactNode }) {
+  const { href } = useAdParam();
   const current = isCurrentRequest(application.status);
-  const urgent = current ? (application.is_sos ? 'SOS' : application.priority === 'high' ? 'Срочно' : '') : '';
-  return <Link href={`/applications/${application.public_id}`} className={`${ROW} hover:bg-gray-50`}>
+  const urgent = current && application.urgent ? 'Срочно' : '';
+  const need = application.kind === 'need';
+  return <Link href={href(application.public_id)} scroll={false} className={`${ROW} hover:bg-gray-50`}>
+    <span aria-hidden="true" className="h-10 w-1 shrink-0 rounded-full" style={{ background: KIND_META[application.kind]?.color }} />
     <Row title={application.description} urgent={urgent} status={status}
-      detail={[CATEGORY_META[application.category]?.label, shortAddress(application.address, application.city)].filter(Boolean).join(' · ')}
-      meta={[formatDate(application.date), application.accepted_count > 0 && `помогают: ${application.accepted_count}`]}>
+      detail={[KIND_META[application.kind]?.label, CATEGORY_META[application.category]?.label, shortAddress(application.address, application.city)].filter(Boolean).join(' · ')}
+      meta={[formatDate(application.created_at || application.date),
+        need && current && `принято ${application.accepted_count} из ${application.helpers_needed}`,
+        need && current && (application.new_responses ?? 0) > 0 && `новых откликов: ${application.new_responses}`]}>
       <ChevronRight className="h-4 w-4 shrink-0 text-gray-400" aria-hidden="true" />
     </Row>
   </Link>;
@@ -112,46 +115,23 @@ function Section<T>({ items, isCurrent, action, render }: {
   </div>;
 }
 
-export function MyRequests({ items }: { items: Application[] | null }) {
+export function MyAds({ items }: { items: Application[] | null }) {
   return <Section items={items} isCurrent={app => isCurrentRequest(app.status)}
-    action={<Link href="/applications/new" className={buttonClassName({ size: 'sm' })}>Создать заявку</Link>}
-    render={app => <li key={app.id}>
-      <ApplicationRow application={app} status={<Status label={REQUEST_STATUS[app.status]?.label || app.status} tone={REQUEST_TONE[app.status] || 'neutral'} />} />
-    </li>} />;
+    action={<Link href="/?create=1" className={buttonClassName({ size: 'sm' })}>Создать объявление</Link>}
+    render={app => {
+      const status = adStatus(app);
+      return <li key={app.id}>
+        <ApplicationRow application={app} status={<Status label={status.label} tone={app.hidden && app.status === 'open' ? 'warning' : REQUEST_TONE[app.status] || 'neutral'} />} />
+      </li>;
+    }} />;
 }
 
 export function MyResponses({ items }: { items: ResponseEntry[] | null }) {
   return <Section items={items} isCurrent={isCurrentResponse}
-    action={<Link href="/" className={buttonClassName({ size: 'sm' })}>Найти заявки рядом</Link>}
+    action={<Link href="/" className={buttonClassName({ size: 'sm' })}>Найти объявления рядом</Link>}
     render={({ response, application }) => <li key={response.id}>
-      <ApplicationRow application={application} status={<Status label={RESPONSE_STATUS[response.status]} tone={RESPONSE_TONE[response.status] || 'neutral'} />} />
+      <ApplicationRow application={application} status={<Status
+        label={application.kind === 'offer' ? RESERVATION_STATUS[response.status] : RESPONSE_STATUS[response.status]}
+        tone={RESPONSE_TONE[response.status] || 'neutral'} />} />
     </li>} />;
-}
-
-export function MyResources({ items, action, onRemove }: { items: Resource[] | null; action: ReactNode; onRemove: (id: number) => Promise<unknown> }) {
-  const [open, setOpen] = useState<Resource | null>(null);
-  const status = (resource: Resource) => resource.status === 'active'
-    ? <Status label="На карте" tone="neutral" />
-    : resource.status === 'taken_down' ? <Status label="Снято модератором" tone="danger" /> : <Status label="Снято вами" tone="neutral" />;
-  return <>
-    <Section items={items} isCurrent={resource => resource.status === 'active'} action={action}
-      render={resource => <li key={resource.id}>
-        <button type="button" onClick={() => setOpen(resource)} className={`${ROW} w-full text-left hover:bg-gray-50`}>
-          <Row title={resource.name} status={status(resource)}
-            detail={[CATEGORY_META[resource.category]?.label, shortAddress(resource.address, resource.city)].filter(Boolean).join(' · ')}
-            meta={[formatDate(resource.created_at)]}>
-            <ChevronRight className="h-4 w-4 shrink-0 text-gray-400" aria-hidden="true" />
-          </Row>
-        </button>
-      </li>} />
-    {open && <Modal title="Ресурс" onClose={() => setOpen(null)}>
-      <div className="flex flex-wrap items-center gap-2 text-sm text-gray-600">
-        {CATEGORY_META[open.category]?.label} · {status(open)}
-      </div>
-      {open.status === 'taken_down' && open.removal_reason && <p className="text-sm text-red-800">Причина: {open.removal_reason}</p>}
-      <ResourceDetails resource={open} />
-      {open.status === 'active' && <InlineConfirm prompt="Снять объявление с карты?"
-        onConfirm={() => onRemove(open.id).then(() => setOpen(null))}>Снять с карты</InlineConfirm>}
-    </Modal>}
-  </>;
 }

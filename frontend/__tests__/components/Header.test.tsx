@@ -1,5 +1,6 @@
 import { fireEvent, render, screen, waitFor } from '@testing-library/react';
 import Header from '@/components/layout/Header';
+import BottomNav from '@/components/layout/BottomNav';
 import { apiClient } from '@/lib/api';
 import { useStore } from '@/lib/store';
 
@@ -10,27 +11,36 @@ jest.mock('@/lib/api', () => ({
   },
 }));
 
+const user = { id: 1, email: 'u@x.kz', first_name: 'U', is_authenticated: true };
 afterEach(() => useStore.getState().setUser(null));
 
-test('guests see the map and a login link, without news or a language menu', () => {
+test('guests see the logo, about and login, without notifications', () => {
   render(<Header />);
-  expect(screen.getByRole('link', { name: 'Карта и заявки' })).toBeInTheDocument();
-  expect(screen.getAllByRole('link', { name: 'О проекте' })[0]).toHaveAttribute('href', '/about');
-  expect(screen.getAllByRole('link', { name: 'Войти' }).length).toBeGreaterThan(0);
-  expect(screen.queryByText('Новости')).not.toBeInTheDocument();
-  expect(screen.queryByRole('button', { name: 'Язык' })).not.toBeInTheDocument();
+  expect(screen.getByRole('link', { name: 'ASAR — главная' })).toHaveAttribute('href', '/');
+  expect(screen.getByRole('link', { name: 'О проекте' })).toHaveAttribute('href', '/about');
+  expect(screen.getByRole('link', { name: 'Войти' })).toBeInTheDocument();
+  expect(screen.queryByRole('button', { name: 'Уведомления' })).not.toBeInTheDocument();
 });
 
 test.each([[false, false], [true, true]])('moderation link only for moderators (isAdmin=%s)', (isAdmin, shown) => {
-  useStore.getState().setUser({ id: 1, email: 'u@x.kz', first_name: 'U', is_authenticated: true, isAdmin });
+  useStore.getState().setUser({ ...user, isAdmin });
   render(<Header />);
   expect(Boolean(screen.queryAllByRole('link', { name: 'Модерация' }).length)).toBe(shown);
 });
 
-test('logout clears the session', async () => {
-  useStore.getState().setUser({ id: 1, email: 'u@x.kz', first_name: 'U', is_authenticated: true, isAdmin: false });
+test('signed-in users get notifications and can log out from the menu', async () => {
+  useStore.getState().setUser({ ...user, isAdmin: false });
   jest.mocked(apiClient.logout).mockResolvedValue({});
   render(<Header />);
-  fireEvent.click(screen.getAllByRole('button', { name: 'Выйти' })[0]);
+  expect(screen.getByRole('button', { name: 'Уведомления' })).toBeInTheDocument();
+  fireEvent.click(screen.getByRole('button', { name: 'Меню профиля' }));
+  fireEvent.click(screen.getByRole('button', { name: 'Выйти' }));
   await waitFor(() => expect(useStore.getState().user).toBeNull());
+});
+
+test('the mobile bar has feed, notifications, create, map and profile', () => {
+  useStore.getState().setUser({ ...user, isAdmin: false });
+  render(<BottomNav />);
+  for (const name of ['Лента', 'Уведомления', 'Карта', 'Профиль']) expect(screen.getByText(name)).toBeInTheDocument();
+  expect(screen.getByRole('button', { name: 'Создать объявление' })).toBeInTheDocument();
 });

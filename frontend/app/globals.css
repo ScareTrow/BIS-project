@@ -436,3 +436,46 @@
   box-shadow: 0 2px 4px #0005;
 }
 .resource-marker-available { background: #15803d; border-style: solid; }
+
+/* Unified ads on the map: blue requests, green offers, red urgent requests; the icon is the category. */
+.ad-pin {
+  position: relative;
+  display: grid;
+  place-items: center;
+  width: 34px;
+  height: 34px;
+  border: 3px solid white;
+  border-radius: 50% 50% 50% 0;
+  color: white;
+  box-shadow: 0 2px 6px #0005;
+  transform: rotate(-45deg);
+  cursor: pointer;
+}
+.ad-pin svg { transform: rotate(45deg); }
+.ad-pin-urgent { outline: 3px solid #fecaca; }
+.ad-pin-urgent b {
+  position: absolute;
+  right: -9px;
+  bottom: -9px;
+  width: 17px;
+  line-height: 17px;
+  border: 2px solid white;
+  border-radius: 50%;
+  background: #dc2626;
+  color: white;
+  font-size: 11px;
+  text-align: center;
+  transform: rotate(45deg);
+}
+.ad-cluster {
+  display: grid;
+  place-items: center;
+  border: 3px solid white;
+  border-radius: 9999px;
+  color: white;
+  font-weight: 700;
+  font-size: 13px;
+  box-shadow: 0 2px 8px #0005;
+  cursor: pointer;
+}
+.leaflet-marker-icon.ad-marker, .leaflet-marker-icon.ad-cluster-icon { background: transparent; border: 0; }

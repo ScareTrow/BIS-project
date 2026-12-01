@@ -4,20 +4,21 @@ import TelegramLink from '@/components/community/TelegramLink';
 import VolunteerLocation from '@/components/community/VolunteerLocation';
 import AvatarEditor from '@/components/profile/AvatarEditor';
 import Avatar from '@/components/profile/Avatar';
-import { MyRequests, MyResources, MyResponses, type ResponseEntry } from '@/components/profile/ProfileLists';
-import { Button, buttonClassName } from '@/components/ui/Button';
+import { MyAds, MyResponses, type ResponseEntry } from '@/components/profile/ProfileLists';
+import { Button } from '@/components/ui/Button';
 import { Input } from '@/components/ui/Input';
 import { PageContainer } from '@/components/ui/PageContainer';
 import { Select } from '@/components/ui/Select';
-import { apiClient, errorText, type Application, type Resource } from '@/lib/api';
+import { apiClient, errorText, type Application } from '@/lib/api';
 import { CITIES, fullName } from '@/lib/categories';
 import { formatPhone } from '@/lib/phone';
+import { useFeed } from '@/lib/feed';
 import { useStore } from '@/lib/store';
 import Link from 'next/link';
 import { useRouter, useSearchParams } from 'next/navigation';
-import { Suspense, useCallback, useEffect, useState } from 'react';
+import { Suspense, useEffect, useState } from 'react';
 
-type Tab = 'requests' | 'responses' | 'resources';
+type Tab = 'requests' | 'responses';
 
 export default function ProfilePage() {
   return <Suspense><Profile /></Suspense>;
@@ -30,19 +31,18 @@ function Profile() {
   const [tab, setTab] = useState<Tab>('requests');
   const [requests, setRequests] = useState<Application[] | null>(null);
   const [responses, setResponses] = useState<ResponseEntry[] | null>(null);
-  const [resources, setResources] = useState<Resource[] | null>(null);
 
   useEffect(() => {
     if (!authLoading && !user?.is_authenticated) router.replace('/login?next=%2Fprofile');
   }, [authLoading, user?.is_authenticated, router]);
 
-  const loadResources = useCallback(() => apiClient.myResources().then(data => setResources(data.items)), []);
+  // Reload after an action in the ad window (it bumps the feed revision).
+  const revision = useFeed(state => state.revision);
   useEffect(() => {
     if (!user?.is_authenticated) return;
-    void apiClient.myApplications().then(data => setRequests(data.items)).catch(() => setRequests([]));
-    void apiClient.myResponses().then(data => setResponses(data.items)).catch(() => setResponses([]));
-    void loadResources().catch(() => setResources([]));
-  }, [user?.is_authenticated, loadResources]);
+    void apiClient.myApplications().then(data => setRequests(data.items)).catch(() => setRequests(current => current ?? []));
+    void apiClient.myResponses().then(data => setResponses(data.items)).catch(() => setResponses(current => current ?? []));
+  }, [user?.is_authenticated, revision]);
 
   if (authLoading || !user?.is_authenticated) return <p className="container mx-auto p-6">Загрузка…</p>;
 
@@ -64,22 +64,19 @@ function Profile() {
 
     <section className="card space-y-4">
       <div role="tablist" className="flex flex-wrap gap-2">
-        {([['requests', 'Мои заявки'], ['responses', 'Мои отклики'], ['resources', 'Мои ресурсы']] as const).map(([value, label]) =>
+        {([['requests', 'Мои объявления'], ['responses', 'Мои отклики']] as const).map(([value, label]) =>
           <button key={value} role="tab" type="button" aria-selected={tab === value} onClick={() => setTab(value)}
             className={`rounded-md px-4 py-2 text-sm font-semibold ${tab === value ? 'bg-blue-50 text-primary' : 'text-gray-600 hover:bg-gray-50'}`}>{label}</button>)}
       </div>
-      {tab === 'requests' && <MyRequests items={requests} />}
+      {tab === 'requests' && <MyAds items={requests} />}
       {tab === 'responses' && <MyResponses items={responses} />}
-      {tab === 'resources' && <MyResources items={resources}
-        action={<Link href="/resources/new" className={buttonClassName({ size: 'sm' })}>Предложить ресурс</Link>}
-        onRemove={id => apiClient.removeResource(id).then(loadResources)} />}
     </section>
 
     <ProfileForm />
 
     <section className="card space-y-3">
       <h2 className="text-lg font-semibold">Telegram</h2>
-      <p className="text-sm text-gray-700">В боте можно создавать заявки, принимать отклики, завершать заявки и получать уведомления.</p>
+      <p className="text-sm text-gray-700">В боте можно создавать объявления, принимать отклики, управлять бронью, завершать объявления и получать уведомления.</p>
       <TelegramLink />
     </section>
 
@@ -87,6 +84,8 @@ function Profile() {
       <h2 className="text-lg font-semibold">Оповещения о заявках рядом</h2>
       <VolunteerLocation />
     </section>
+
+    <LogoutButton />
   </PageContainer>;
 }
 
@@ -130,7 +129,7 @@ function ProfileForm() {
       <Input id="first_name" label="Имя" value={form.first_name} maxLength={150} onChange={event => setForm({ ...form, first_name: event.target.value })} />
       <Input id="last_name" label="Фамилия (необязательно)" value={form.last_name} maxLength={150} onChange={event => setForm({ ...form, last_name: event.target.value })} />
       <Input id="phone" label="Телефон" type="tel" placeholder="+7 7XX XXX XX XX" value={form.phone}
-        hint="Показывается только с вашего согласия в заявке и принятым помощникам"
+        hint="Виден только участникам: принятым помощникам или тому, кто забронировал ваше предложение"
         onChange={event => setForm({ ...form, phone: formatPhone(event.target.value) })} />
       <Select label="Город" value={form.city || ''} onChange={city => setForm({ ...form, city })}
         options={[{ value: '', label: 'Не указан' }, ...CITIES.map(name => ({ value: name, label: name }))]} />
@@ -151,4 +150,18 @@ function ProfileForm() {
     {message && <p role={message.error ? 'alert' : 'status'} className={message.error ? 'text-danger-dark' : 'text-success'}>{message.text}</p>}
     <Button type="submit" busy={busy}>Сохранить</Button>
   </form>;
+}
+
+/** On phones the header has no menu, so signing out lives at the end of the profile. */
+function LogoutButton() {
+  const router = useRouter();
+  const setUser = useStore(state => state.setUser);
+  const [failed, setFailed] = useState(false);
+  return <div className="md:hidden">
+    <Button variant="secondary" className="w-full" onClick={async () => {
+      setFailed(false);
+      try { await apiClient.logout(); setUser(null); router.push('/'); } catch { setFailed(true); }
+    }}>Выйти</Button>
+    {failed && <p role="alert" className="mt-2 text-sm text-danger-dark">Не удалось выйти. Попробуйте ещё раз.</p>}
+  </div>;
 }

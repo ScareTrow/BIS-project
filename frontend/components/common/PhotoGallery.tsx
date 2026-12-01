@@ -28,7 +28,7 @@ export default function PhotoGallery({ photos, className = 'flex flex-wrap gap-2
   </>;
 }
 
-function PhotoDialog({ photos, index, onIndexChange, onClose }: {
+export function PhotoDialog({ photos, index, onIndexChange, onClose }: {
   photos: GalleryPhoto[];
   index: number;
   onIndexChange: (index: number) => void;

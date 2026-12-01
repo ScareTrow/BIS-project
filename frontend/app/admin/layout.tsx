@@ -3,15 +3,14 @@
 import { ADMIN_COUNTS_EVENT } from '@/components/admin/admin';
 import { apiClient } from '@/lib/api';
 import { useStore } from '@/lib/store';
-import { ClipboardCheck, ClipboardList, MapPinned, Shield, Users } from 'lucide-react';
+import { ClipboardCheck, ClipboardList, Shield, Users } from 'lucide-react';
 import Link from 'next/link';
 import { usePathname } from 'next/navigation';
 import { useEffect, useState, type ReactNode } from 'react';
 
 const NAV = [
   { href: '/admin', label: 'Очередь проверки', icon: ClipboardCheck, exact: true },
-  { href: '/admin/applications', label: 'Все заявки', icon: ClipboardList },
-  { href: '/admin/resources', label: 'Ресурсы', icon: MapPinned },
+  { href: '/admin/applications', label: 'Все объявления', icon: ClipboardList },
   { href: '/admin/users', label: 'Пользователи', icon: Users },
 ];
 
@@ -23,7 +22,7 @@ export default function AdminLayout({ children }: { children: ReactNode }) {
   useEffect(() => {
     if (!user?.isAdmin) return;
     let active = true;
-    const load = () => apiClient.adminCounts().then(data => { if (active) setQueue(data.pending + data.unreviewed_sos); }).catch(() => {});
+    const load = () => apiClient.adminCounts().then(data => { if (active) setQueue(data.pending + data.unreviewed_urgent); }).catch(() => {});
     void load();
     window.addEventListener(ADMIN_COUNTS_EVENT, load);
     return () => { active = false; window.removeEventListener(ADMIN_COUNTS_EVENT, load); };

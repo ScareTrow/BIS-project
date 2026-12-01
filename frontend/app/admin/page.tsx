@@ -4,7 +4,7 @@ import { ModerationCard, useRequireModerator } from '@/components/admin/admin';
 import { apiClient, type Application } from '@/lib/api';
 import { useEffect, useState } from 'react';
 
-/** The moderator lands here: requests waiting for review and SOS not yet checked, oldest first. */
+/** The moderator lands here: urgent requests first (already public), then everything else; oldest first. */
 export default function ModerationQueue() {
   const allowed = useRequireModerator();
   const [items, setItems] = useState<Application[] | null>(null);
@@ -18,7 +18,7 @@ export default function ModerationQueue() {
   if (!allowed) return null;
   return <div className="space-y-4">
     <h1 className="text-2xl font-bold">Очередь проверки</h1>
-    <p className="text-gray-600">Новые заявки ждут решения. SOS уже видны на карте — проверьте их в первую очередь.</p>
+    <p className="text-gray-600">Сначала срочные заявки — они уже опубликованы и ждут проверки. Затем обычные заявки и предложения помощи, которые появятся в ленте после одобрения.</p>
     {error && <p role="alert" className="text-danger-dark">Не удалось загрузить очередь.</p>}
     {items === null && !error && <p>Загрузка…</p>}
     {items?.length === 0 && <p className="card text-gray-600">Очередь пуста.</p>}
