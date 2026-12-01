@@ -73,7 +73,6 @@ export default function SOSDialog({ onClose, onCreated }: {
         <button type="button" autoFocus disabled={busy} onClick={onClose} className="rounded-md px-3 py-2 text-sm font-medium text-gray-600 hover:bg-gray-100">Закрыть</button>
       </div>
       <p className="rounded-md bg-red-50 p-3 text-sm text-red-900">
-        При угрозе жизни сначала звоните <a href="tel:112" className="font-bold underline">112</a>. ASAR не заменяет экстренные службы:
         SOS сразу появится на карте и придёт людям рядом, модератор проверит его позже.
       </p>
       <label className="form-field">Фото места (1–3, JPEG/PNG)

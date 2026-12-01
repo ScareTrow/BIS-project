@@ -108,8 +108,7 @@ async def create_at_location(message, state, *, sos):
     await state.clear()
     from backend.telegram_bot.handlers.rating import keyboard
     await message.answer(
-        'SOS сразу опубликован на карте, ближайшим пользователям отправлено оповещение. '
-        'ASAR не заменяет службу 112: при угрозе жизни звоните 112.' if sos else
+        'SOS сразу опубликован на карте, ближайшим пользователям отправлено оповещение.' if sos else
         'Заявка создана и ожидает проверки модератором. Мы сообщим о решении.',
         reply_markup=keyboard([buttons]) if buttons else None)
 

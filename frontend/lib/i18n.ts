@@ -225,7 +225,7 @@ export const translations: Record<string, readonly [string, string, string]> = {
   'sos.selected': ['Точка выбрана. Приложите фото и подтвердите отправку.', 'Нүкте таңдалды. Фото тіркеп, жіберуді растаңыз.', 'Point selected. Attach a photo, then confirm.'],
   'sos.currentLocation': ['Текущая геопозиция', 'Ағымдағы орналасқан жер', 'Current location'],
   'sos.editLocation': ['Уточнить местоположение', 'Орналасқан жерді нақтылау', 'Adjust location'],
-  'sos.description': ['SOS сразу появится на карте. Волонтёры в радиусе 10 км получат оповещение. До трёх SOS за час. При угрозе жизни звоните 112.', 'SOS картада бірден көрінеді. 10 км радиустағы еріктілерге хабарлама жіберіледі. Сағатына үш SOS-қа дейін. Өмірге қауіп төнсе, 112-ге қоңырау шалыңыз.', 'SOS appears on the map immediately. Volunteers within 10 km are notified. Limit: three SOS requests per hour. In a life-threatening emergency, call 112.'],
+  'sos.description': ['SOS сразу появится на карте. Волонтёры в радиусе 10 км получат оповещение. До трёх SOS за час.', 'SOS картада бірден көрінеді. 10 км радиустағы еріктілерге хабарлама жіберіледі. Сағатына үш SOS-қа дейін.', 'SOS appears on the map immediately. Volunteers within 10 km are notified. Limit: three SOS requests per hour.'],
   'sos.send': ['Подтвердить и отправить SOS', 'Растау және SOS жіберу', 'Confirm and send SOS'],
   'sos.limit': ['Лимит SOS достигнут: не более 3 заявок за час', 'SOS шегі: сағатына үш өтінімге дейін', 'SOS limit reached: three requests per hour'],
   'request.create.location': ['Где нужна помощь', 'Көмек қай жерде қажет', 'Where help is needed'],

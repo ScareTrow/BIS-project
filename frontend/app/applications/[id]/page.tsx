@@ -82,7 +82,7 @@ export default function ApplicationPage() {
       {a.status === 'pending' && a.is_own && <p className="rounded-md bg-amber-50 p-3 text-sm text-amber-900">Заявка ждёт проверки модератором. Пока её видите только вы и модераторы.</p>}
       {a.status === 'rejected' && a.rejection_reason && <p className="rounded-md bg-red-50 p-3 text-sm text-red-900">Причина отклонения: {a.rejection_reason}</p>}
       {a.is_sos && !a.sos_reviewed && a.status === 'open' && <p className="rounded-md bg-red-50 p-3 text-sm text-red-900">
-        SOS опубликован сразу и ещё не проверен модератором. При угрозе жизни звоните 112.</p>}
+        SOS опубликован сразу и ещё не проверен модератором.</p>}
     </article>
 
     {/* Helper side */}
