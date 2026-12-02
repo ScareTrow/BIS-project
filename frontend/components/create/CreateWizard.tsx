@@ -262,7 +262,7 @@ function LocationStep({ draft, onPick, errors }: {
         { letter: 'Б', point: [draft.destination.latitude, draft.destination.longitude] },
       ]} />
     </div>}
-    {delivery && <p className="text-sm text-gray-600">Не передавайте деньги и документы. Встречайтесь у подъезда, номер квартиры сообщайте только принятому помощнику.</p>}
+    {delivery && <p className="text-sm text-gray-600">Не передавайте деньги и документы. Передавайте доставку только принятому помощнику.</p>}
   </div>;
 }
 
