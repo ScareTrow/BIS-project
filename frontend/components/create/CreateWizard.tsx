@@ -262,7 +262,16 @@ function LocationStep({ draft, onPick, errors }: {
         { letter: 'Б', point: [draft.destination.latitude, draft.destination.longitude] },
       ]} />
     </div>}
-    <p className="text-sm text-gray-600">Гости увидят только примерное место. Точный адрес видят вошедшие пользователи; номер квартиры сообщите лично.</p>
+    {delivery && <div className="rounded-xl bg-amber-50 p-3 text-sm text-gray-800">
+      <p className="mb-1 flex items-center gap-1.5 font-semibold"><AlertTriangle aria-hidden="true" className="h-4 w-4 text-amber-600" />Меры осторожности</p>
+      <ul className="list-disc space-y-0.5 pl-5">
+        <li>Не передавайте деньги, документы, лекарства по рецепту и запрещённые вещи.</li>
+        <li>Покажите помощнику, что внутри, до того как запечатать груз.</li>
+        <li>Встречайтесь в людном месте или у подъезда, а не в квартире.</li>
+        <li>Номер квартиры и телефон сообщайте только принятому помощнику.</li>
+        <li>Когда груз доставлен, завершите заявку.</li>
+      </ul>
+    </div>}
   </div>;
 }
 
