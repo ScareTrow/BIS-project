@@ -36,7 +36,8 @@ def create_dispatcher(storage=None):
 
     dp.message.register(start.cmd_start, Command("start"))
     dp.message.register(create.cmd_create, Command("create"))
-    dp.message.register(create.cmd_create, Command("sos"))   # old command: SOS is now an urgent request
+    dp.message.register(create.cmd_urgent, Command("sos"))   # old command: SOS is now an urgent request
+    dp.message.register(create.cmd_urgent, Command("urgent"))
     dp.message.register(rating.cmd_rate, Command("rate"))
     dp.message.register(rating.cmd_my_requests, Command("requests"))
     dp.message.register(rating.cmd_my_requests, F.text == "📋 Мои заявки")
@@ -59,7 +60,8 @@ def create_dispatcher(storage=None):
 
     dp.message.register(create.cmd_create, F.text == "📝 Создать объявление")
     dp.message.register(create.cmd_create, F.text == "📝 Создать заявку")   # keyboards sent before the update
-    dp.message.register(create.cmd_create, F.text == "🚨 SOS - Экстренная помощь")
+    dp.message.register(create.cmd_urgent, F.text == create.URGENT_BUTTON)
+    dp.message.register(start.old_urgent_button, F.text == "🚨 SOS - Экстренная помощь")   # keyboards sent before the rename
     dp.message.register(help.cmd_help, F.text == "ℹ️ Помощь")
     dp.message.register(rating.handle_rating_comment, rating.RatingStates.waiting_comment)
 

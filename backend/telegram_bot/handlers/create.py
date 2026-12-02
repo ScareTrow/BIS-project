@@ -19,6 +19,22 @@ BOT_CATEGORIES = {
 }
 
 
+URGENT_BUTTON = '🚨 Срочная заявка'
+
+
+async def cmd_urgent(message: Message, state: FSMContext):
+    """"Срочная заявка": a need marked urgent right away, so only the category is asked."""
+    if not await require_auth(message, state):
+        return
+    if message.chat.type != 'private':
+        await message.answer('Откройте личный чат с ботом, чтобы создать заявку.')
+        return
+    await state.clear()
+    prompt = await message.answer(f'{URGENT_BUTTON}\n\nВыберите категорию:', reply_markup=category_keyboard())
+    await state.update_data(kind='need', urgent=True, category_message_id=prompt.message_id)
+    await state.set_state(ApplicationStates.waiting_category)
+
+
 async def cmd_create(message: Message, state: FSMContext):
     if not await require_auth(message, state):
         return

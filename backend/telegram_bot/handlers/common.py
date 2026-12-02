@@ -82,7 +82,8 @@ async def process_location(message: Message, state: FSMContext):
         return
     data = await state.get_data()
     await state.update_data(latitude=message.location.latitude, longitude=message.location.longitude)
-    if data.get('kind') == 'offer':
+    if data.get('kind') == 'offer' or data.get('urgent') is True:
+        # Offers have no urgency; an urgent request chose it with the "Срочная заявка" button.
         await finish(message.bot, message.answer, user, state)
         return
     from backend.telegram_bot.handlers.rating import keyboard

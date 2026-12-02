@@ -1,9 +1,30 @@
 import logging
+from backend.telegram_bot.handlers.create import URGENT_BUTTON
 from aiogram.types import Message, InlineKeyboardMarkup, InlineKeyboardButton, ReplyKeyboardMarkup, KeyboardButton
 from backend.telegram_bot.utils.database import get_app, get_user_by_telegram_id
 from backend.telegram_bot.config import Config
 
 logger = logging.getLogger(__name__)
+
+
+def main_keyboard():
+    return ReplyKeyboardMarkup(
+        keyboard=[
+            [KeyboardButton(text="📝 Создать объявление")],
+            [KeyboardButton(text=URGENT_BUTTON)],
+            [KeyboardButton(text="📋 Мои объявления"), KeyboardButton(text="🤝 Мои отклики")],
+            [KeyboardButton(text="ℹ️ Помощь")]
+        ],
+        resize_keyboard=True,
+        one_time_keyboard=False
+    )
+
+
+async def old_urgent_button(message: Message, state):
+    """The old "SOS - Экстренная помощь" button: refresh the keyboard, then start an urgent request."""
+    from backend.telegram_bot.handlers.create import cmd_urgent
+    await message.answer('Кнопка «SOS» теперь называется «Срочная заявка».', reply_markup=main_keyboard())
+    await cmd_urgent(message, state)
 
 
 async def cmd_start(message: Message):
@@ -37,17 +58,7 @@ async def cmd_start(message: Message):
                 "Используй кнопки ниже для быстрого доступа к функциям бота."
             )
             
-            keyboard = ReplyKeyboardMarkup(
-                keyboard=[
-                    [KeyboardButton(text="📝 Создать объявление")],
-                    [KeyboardButton(text="📋 Мои объявления"), KeyboardButton(text="🤝 Мои отклики")],
-                    [KeyboardButton(text="ℹ️ Помощь")]
-                ],
-                resize_keyboard=True,
-                one_time_keyboard=False
-            )
-            
-            await message.answer(welcome_text, reply_markup=keyboard)
+            await message.answer(welcome_text, reply_markup=main_keyboard())
         else:
             help_text = (
                 "Для использования бота необходимо связать ваш Telegram аккаунт с аккаунтом на сайте.\n\n"

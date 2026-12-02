@@ -188,6 +188,31 @@ async def test_create_ad_in_telegram(app, test_user, kind, urgent):
 
 
 @pytest.mark.asyncio
+async def test_urgent_button_creates_urgent_request_without_photo(app, test_user):
+    from backend.telegram_bot.handlers import common, create
+    from backend.telegram_bot.states import ApplicationStates
+    with app.app_context():
+        db.session.get(User, test_user.id).telegram_id = '100'
+        db.session.commit()
+    state = FakeState()
+    message = chat_message(100, create.URGENT_BUTTON)
+    message.answer = AsyncMock(return_value=SimpleNamespace(message_id=7))
+    with app.app_context():
+        await create.cmd_urgent(message, state)
+    assert state.state == ApplicationStates.waiting_category.state
+    assert (state.data['kind'], state.data['urgent']) == ('need', True)
+    await state.update_data(category='food', description='Нужны продукты для соседки')
+    location = chat_message(100)
+    location.location = SimpleNamespace(latitude=43.22, longitude=76.85)
+    location.bot = FakeBot()
+    with app.app_context():
+        await common.process_location(location, state)   # no urgency question, no photo
+        db.session.expire_all()
+        created = Application.query.one()
+        assert (created.priority, created.status, created.media_files) == ('high', 'open', [])
+
+
+@pytest.mark.asyncio
 async def test_offer_reservation_managed_in_telegram(app, test_user, helper_user, moderator_user):
     from backend.tests.conftest import create_offer
     with app.app_context():
