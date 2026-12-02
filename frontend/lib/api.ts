@@ -74,7 +74,8 @@ http.interceptors.response.use(
   response => response,
   error => {
     const detail = error.response?.data;
-    error.message = detail?.error || detail?.message || error.message;
+    const tooLarge = error.response?.status === 413 ? 'Фото слишком большие. Уменьшите их или приложите меньше фото.' : '';
+    error.message = detail?.error || detail?.message || tooLarge || error.message;
     return Promise.reject(error);
   },
 );

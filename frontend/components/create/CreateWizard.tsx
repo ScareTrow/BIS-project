@@ -8,6 +8,7 @@ import { useCreate } from '@/lib/create';
 import { clearDraft, emptyDraft, loadDraft, loadPhotos, saveDraft, savePhotos, type Draft } from '@/lib/draft';
 import { useFeed } from '@/lib/feed';
 import { validateRequestPhotos } from '@/lib/requestValidation';
+import { shrinkPhoto } from '@/lib/shrinkPhoto';
 import { useStore } from '@/lib/store';
 import { getCityByName } from '@/lib/kazakhstanCities';
 import { useNearby } from '@/lib/nearby';
@@ -106,7 +107,7 @@ function Wizard({ preset, onClose }: { preset: AdKind | null; onClose: () => voi
     }
     data.append('client_token', draft.token);
     if (need) { data.append('helpers_needed', String(draft.helpers)); data.append('urgent', String(draft.urgent)); }
-    photos.forEach(photo => data.append('photos', photo));
+    for (const photo of await Promise.all(photos.map(shrinkPhoto))) data.append('photos', photo);
     try {
       const created = await apiClient.createApplication(data);
       clearDraft();
