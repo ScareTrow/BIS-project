@@ -214,7 +214,8 @@ function OwnerPanel({ ad, run, busy }: { ad: Application; run: Run; busy: boolea
       <p>Активировать его можно в <Link href="/profile" className="font-semibold underline">Профиль → Мои объявления → Неактивные</Link>.</p>
     </div>}
 
-    {need && actions.includes('set_helpers') && <HelpersStepper ad={ad} run={run} busy={busy} />}
+    {need && actions.includes('set_helpers') && <HelpersStepper ad={ad} run={run} busy={busy}
+      close={actions.includes('close_recruitment') && <CloseRecruitment busy={busy} onConfirm={() => act('close-recruitment', 'Набор закрыт. Свяжитесь с помощниками.')} />} />}
 
     {need && !!ad.responses?.length && <ul className="divide-y rounded-lg border">
       {ad.responses.map(response => <ResponseRow key={response.id} ad={ad} response={response} run={run} busy={busy} />)}
@@ -234,13 +235,12 @@ function OwnerPanel({ ad, run, busy }: { ad: Application; run: Run; busy: boolea
     </div>)}
 
     <div className="flex flex-wrap gap-2">
-      {actions.includes('close_recruitment') && <Confirm label="Завершить набор" busy={busy}
-        prompt="Завершить набор? Заявка скроется из ленты, новые отклики будут недоступны. Вы сможете возобновить набор."
-        onConfirm={() => act('close-recruitment', 'Набор завершён. Свяжитесь с помощниками.')} />}
+      {actions.includes('close_recruitment') && !actions.includes('set_helpers') && <CloseRecruitment busy={busy}
+        onConfirm={() => act('close-recruitment', 'Набор закрыт. Свяжитесь с помощниками.')} />}
       {actions.includes('reopen') && <button type="button" disabled={busy} className="rounded-lg border border-gray-300 px-3.5 py-2 text-sm font-semibold hover:bg-gray-50"
         onClick={() => act('reopen', 'Набор возобновлён, заявка снова в ленте')}>Возобновить набор</button>}
-      {actions.includes('complete') && <Confirm primary label={need ? 'Помощь получена — завершить' : 'Закрыть объявление'} busy={busy}
-        prompt={need ? 'Завершить заявку? Принятые помощники будут отмечены как оказавшие помощь.' : 'Закрыть объявление? Вы договорились о передаче.'}
+      {actions.includes('complete') && <Confirm primary label={need ? 'Отметить помощь полученной' : 'Закрыть объявление'} busy={busy}
+        prompt={need ? 'Отметить помощь полученной? Заявка завершится, принятые помощники будут отмечены как оказавшие помощь. Если помогли вне ASAR, тоже нажмите «Да».' : 'Закрыть объявление? Вы договорились о передаче.'}
         onConfirm={() => act('complete', need ? 'Заявка завершена. Можно оценить помощников.' : 'Объявление закрыто')} />}
       {actions.includes('confirm') && <button type="button" disabled={busy} className="rounded-lg px-3.5 py-2 text-sm font-semibold text-primary hover:bg-blue-50"
         onClick={() => act('confirm', 'Отметили: ещё в работе')}>Ещё в работе</button>}
@@ -251,19 +251,24 @@ function OwnerPanel({ ad, run, busy }: { ad: Application; run: Run; busy: boolea
   </Section>;
 }
 
-function HelpersStepper({ ad, run, busy }: { ad: Application; run: Run; busy: boolean }) {
+function CloseRecruitment({ busy, onConfirm }: { busy: boolean; onConfirm: () => void }) {
+  return <Confirm label="Закрыть набор помощников" busy={busy} onConfirm={onConfirm}
+    prompt="Закрыть набор помощников? Заявка скроется из ленты, новые отклики будут недоступны. Набор можно возобновить." />;
+}
+
+function HelpersStepper({ ad, run, busy, close }: { ad: Application; run: Run; busy: boolean; close?: ReactNode }) {
   const min = Math.max(1, ad.accepted_count);
   const change = (value: number) => run(() => apiClient.setHelpers(ad.public_id, value));
   return <div className="space-y-1">
     <p className="text-sm font-medium text-gray-900">Сколько нужно помощников</p>
-    <div className="flex items-center gap-3">
+    <div className="flex flex-wrap items-center gap-3">
       <button type="button" aria-label="Меньше" disabled={busy || ad.helpers_needed <= min} onClick={() => change(ad.helpers_needed - 1)}
         className="grid h-9 w-9 place-items-center rounded-full border disabled:opacity-40"><Minus aria-hidden="true" className="h-4 w-4" /></button>
       <span className="min-w-[2ch] text-center text-lg font-semibold" aria-live="polite">{ad.helpers_needed}</span>
       <button type="button" aria-label="Больше" disabled={busy || ad.helpers_needed >= 50} onClick={() => change(ad.helpers_needed + 1)}
         className="grid h-9 w-9 place-items-center rounded-full border disabled:opacity-40"><Plus aria-hidden="true" className="h-4 w-4" /></button>
+      {close && <div className="ml-auto">{close}</div>}
     </div>
-    <p className="text-xs text-gray-500">Вы можете завершить набор досрочно.</p>
   </div>;
 }
 
@@ -331,6 +336,7 @@ function ModeratorPanel({ ad, run, busy }: { ad: Application; run: Run; busy: bo
   if (!actions.some(action => ['approve', 'reject', 'mark_false'].includes(action))) return null;
   const ref = ad.public_id;
   const published = ad.status !== 'pending';
+  const need = ad.kind === 'need';
   return <Section title="Модерация">
     <p className="text-sm text-gray-700">{published ? 'Опубликовано' : 'Ожидает публикации'}</p>
     {actions.includes('approve') && <button type="button" disabled={busy} className="rounded-lg bg-primary px-3.5 py-2 text-sm font-semibold text-white"
@@ -339,9 +345,10 @@ function ModeratorPanel({ ad, run, busy }: { ad: Application; run: Run; busy: bo
       <input className="form-input" placeholder="Причина отклонения (увидит автор)" maxLength={1000} value={reason} onChange={event => setReason(event.target.value)} />
       <button type="button" disabled={busy || reason.trim().length < 3} className="rounded-lg bg-red-600 px-3.5 py-2 text-sm font-semibold text-white disabled:opacity-50"
         onClick={() => run(() => apiClient.moderate(ref, 'reject', { reason }), 'Отклонено')}>Отклонить</button>
-      {actions.includes('mark_false') && <button type="button" disabled={busy} className="rounded-lg px-3.5 py-2 text-sm font-semibold text-gray-700 hover:bg-gray-100"
-        onClick={() => run(() => apiClient.moderate(ref, 'mark-false', { reason: reason.trim() || 'Ложное объявление' }), 'Отмечено как ложное')}>Ложное</button>}
     </div>}
+    {actions.includes('mark_false') && <Confirm danger busy={busy} label={need ? 'Пометить как ложную' : 'Пометить как ложное'}
+      prompt={`Пометить ${need ? 'заявку как ложную' : 'предложение как ложное'}? Объявление снимут с публикации и закроют, отклики отменятся. Автор увидит причину, а в его профиле засчитается ложное объявление.`}
+      onConfirm={() => run(() => apiClient.moderate(ref, 'mark-false', { reason: reason.trim() || 'Ложное объявление' }), 'Помечено как ложное и снято с публикации')} />}
   </Section>;
 }
 

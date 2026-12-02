@@ -40,7 +40,7 @@ AUTHOR, MODERATOR = 'author', 'moderator'
 REQUEST_TRANSITIONS = {
     'approve': ({S.PENDING}, S.OPEN, MODERATOR),
     'reject': ({S.PENDING, S.OPEN, S.IN_PROGRESS}, S.REJECTED, MODERATOR),
-    'close_recruitment': ({S.OPEN}, S.IN_PROGRESS, AUTHOR),    # «Завершить набор», requests only
+    'close_recruitment': ({S.OPEN}, S.IN_PROGRESS, AUTHOR),    # «Закрыть набор помощников», requests only
     'reopen': ({S.IN_PROGRESS}, S.OPEN, AUTHOR),               # «Возобновить набор», requests only
     'complete': ({S.OPEN, S.IN_PROGRESS}, S.COMPLETED, AUTHOR),
     'cancel': ({S.PENDING, S.OPEN, S.IN_PROGRESS}, S.CANCELLED, AUTHOR),
@@ -437,7 +437,7 @@ def restore(application, actor):
 def close_recruitment_automatically(application):
     application.status = S.IN_PROGRESS
     restart_clock(application)
-    notify(application.user_id, 'Набор завершён',
+    notify(application.user_id, 'Набор помощников закрыт',
            f'{title(application)}: набрано помощников — {application.helpers_needed}. '
            'Заявка скрыта из ленты, свяжитесь с помощниками. После помощи завершите заявку.',
            'recruitment_closed', application)
@@ -689,7 +689,7 @@ def send_reminder(application, stage):
             return
         buttons = [[{'text': '⏳ Продлить', 'callback_data': f'keep:{ref}'},
                     ({'text': '🚫 Снять', 'callback_data': f'cancel:{ref}'} if offer else
-                     {'text': '⏹ Завершить набор', 'callback_data': f'closerec:{ref}'})]]
+                     {'text': '⏹ Закрыть набор помощников', 'callback_data': f'closerec:{ref}'})]]
         notify(application.user_id, 'Срок публикации скоро истечёт',
                f'{title(application)}: срок публикации истекает через 24 часа. '
                'Продлить можно в Профиль → Мои объявления.', 'relevance_reminder', application, buttons=buttons)
@@ -702,7 +702,7 @@ def send_reminder(application, stage):
         notify(application.user_id, 'Вам уже оказали помощь?', f'{title(application)} в работе. Вам уже оказали помощь?',
                'work_reminder', application,
                buttons=[[{'text': '⏳ Ещё в работе', 'callback_data': f'keep:{ref}'},
-                         {'text': '✅ Завершить заявку', 'callback_data': f'done:{ref}'}]])
+                         {'text': '✅ Отметить помощь полученной', 'callback_data': f'done:{ref}'}]])
 
 
 # ---------------------------------------------------------------- nearby notices

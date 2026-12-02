@@ -74,7 +74,7 @@ test('the author accepts helpers and completes with confirmation', async () => {
   expect(accept).toHaveLength(2);
   fireEvent.click(accept[0]);
   await waitFor(() => expect(decide).toHaveBeenCalledWith('abc', 1, 'accept'));
-  fireEvent.click(await screen.findByRole('button', { name: 'Помощь получена — завершить' }));
+  fireEvent.click(await screen.findByRole('button', { name: 'Отметить помощь полученной' }));
   fireEvent.click(screen.getByRole('button', { name: 'Да' }));
   await waitFor(() => expect(action).toHaveBeenCalledWith('abc', 'complete'));
 });

@@ -74,7 +74,7 @@ def manage_view(application, user):
             rows.append([{'text': f'🚷 Исключить: {name}', 'callback_data': f'exclude:{response.id}'}])
     actions = workflow.allowed_actions(application, user)
     if 'close_recruitment' in actions:
-        rows.append([{'text': '⏹ Завершить набор', 'callback_data': f'closerec:{application.id}'}])
+        rows.append([{'text': '⏹ Закрыть набор помощников', 'callback_data': f'closerec:{application.id}'}])
     if 'reopen' in actions:
         rows.append([{'text': '🔄 Возобновить набор', 'callback_data': f'reopen:{application.id}'}])
     if 'restore' in actions:
@@ -82,7 +82,7 @@ def manage_view(application, user):
     if 'extend' in actions:
         rows.append([{'text': '⏳ Продлить на 72 ч', 'callback_data': f'keep:{application.id}'}])
     if 'complete' in actions:
-        rows.append([{'text': '✅ Закрыть объявление' if offer else '✅ Помощь получена — завершить',
+        rows.append([{'text': '✅ Закрыть объявление' if offer else '✅ Отметить помощь полученной',
                       'callback_data': f'done:{application.id}'}])
     if 'cancel' in actions:
         rows.append([{'text': '🚫 Отменить объявление', 'callback_data': f'cancel:{application.id}'}])

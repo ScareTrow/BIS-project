@@ -49,6 +49,7 @@ export function ComplaintList({ reports }: { reports?: Complaint[] }) {
 export function ModerationCard({ application, onChange }: { application: Application; onChange: (next: Application) => void }) {
   const [reason, setReason] = useState('');
   const [busy, setBusy] = useState(false);
+  const [confirmFalse, setConfirmFalse] = useState(false);
   const [error, setError] = useState('');
   const a = application;
   const actions = a.actions || [];
@@ -93,9 +94,16 @@ export function ModerationCard({ application, onChange }: { application: Applica
       <input className="form-input min-w-0 sm:flex-1" aria-label="Причина отклонения" placeholder="Причина отклонения (увидит автор)" maxLength={1000}
         value={reason} onChange={event => setReason(event.target.value)} />
       <Button size="sm" variant="danger" busy={busy} disabled={reason.trim().length < 3} onClick={() => run('reject', { reason })}>Отклонить</Button>
-      {actions.includes('mark_false') && <Button size="sm" variant="ghost" busy={busy}
-        onClick={() => run('mark-false', { reason: reason.trim() || 'Ложное объявление' })}>Ложное</Button>}
     </div>}
+    {actions.includes('mark_false') && (confirmFalse
+      ? <div className="space-y-2 rounded-lg bg-red-50 p-3 text-sm text-red-900">
+        <p>Пометить {a.kind === 'need' ? 'заявку как ложную' : 'предложение как ложное'}? Объявление снимут с публикации и закроют, отклики отменятся. Автор увидит причину, а в его профиле засчитается ложное объявление.</p>
+        <div className="flex gap-2">
+          <Button size="sm" variant="danger" busy={busy} onClick={() => { setConfirmFalse(false); void run('mark-false', { reason: reason.trim() || 'Ложное объявление' }); }}>Да, пометить</Button>
+          <Button size="sm" variant="secondary" disabled={busy} onClick={() => setConfirmFalse(false)}>Нет</Button>
+        </div>
+      </div>
+      : <Button size="sm" variant="ghost" busy={busy} onClick={() => setConfirmFalse(true)}>{a.kind === 'need' ? 'Пометить как ложную' : 'Пометить как ложное'}</Button>)}
     {error && <p role="alert" className="text-sm text-danger-dark">{error}</p>}
   </article>;
 }
