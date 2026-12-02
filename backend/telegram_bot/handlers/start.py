@@ -61,13 +61,9 @@ async def cmd_start(message: Message):
             await message.answer(welcome_text, reply_markup=main_keyboard())
         else:
             help_text = (
-                "Для использования бота необходимо связать ваш Telegram аккаунт с аккаунтом на сайте.\n\n"
-                f"Ваш Telegram ID: <code>{telegram_id}</code>\n\n"
-                "<b>Инструкция:</b>\n"
-                "1. Откройте сайт и войдите в свой аккаунт (или зарегистрируйтесь)\n"
-                "2. В профиле нажмите «Привязать Telegram»\n"
-                "3. Откройте персональную ссылку и нажмите Start\n"
-                "4. Аккаунт свяжется автоматически, вводить Telegram ID не нужно\n\n"
+                "Чтобы пользоваться ботом, привяжите его к аккаунту на сайте:\n"
+                "1. Войдите на сайт\n"
+                "2. В профиле нажмите «Привязать Telegram»\n\n"
                 f"Сайт: {Config.WEB_APP_URL}"
             )
             

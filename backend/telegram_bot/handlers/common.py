@@ -29,10 +29,10 @@ def photo_reference(message):
 async def remember_photo(message, state):
     photo = photo_reference(message)
     if not photo:
-        await message.answer('Отправьте фотографию JPEG/PNG, до 10 МБ')
+        await message.answer('Пришлите фото (JPG или PNG).')
         return False
     if photo[2] and photo[2] > MAX_FILE_BYTES:
-        await message.answer('Файл слишком большой (максимум 10 МБ)')
+        await message.answer('Фото слишком большое, максимум 10 МБ.')
         return False
     await state.update_data(photo_file_id=photo[0], photo_filename=photo[1])
     return True
@@ -52,11 +52,10 @@ async def process_description(message: Message, state: FSMContext):
         if not await remember_photo(message, state):
             return
         await state.set_state(ApplicationStates.waiting_location)
-        await message.answer('Описание и фото получены. Отправьте геолокацию заявки (📎 → Геопозиция).')
+        await message.answer('Готово. Теперь отправьте место: 📎 → Геопозиция.')
     else:
         await state.set_state(ApplicationStates.waiting_photo)
-        await message.answer('Приложите фото JPEG/PNG до 10 МБ, если хотите (необязательно). '
-                             'Или сразу отправьте геолокацию (📎 → Геопозиция).')
+        await message.answer('Пришлите фото или сразу место: 📎 → Геопозиция.')
 
 
 async def process_photo(message: Message, state: FSMContext):
@@ -65,11 +64,11 @@ async def process_photo(message: Message, state: FSMContext):
     if not (message.photo or message.document):
         # Photos are optional: any text here skips them.
         await state.set_state(ApplicationStates.waiting_location)
-        await message.answer('Без фото. Отправьте геолокацию: текущую или выбранную вручную (📎 → Геопозиция).')
+        await message.answer('Хорошо, без фото. Отправьте место: 📎 → Геопозиция.')
         return
     if await remember_photo(message, state):
         await state.set_state(ApplicationStates.waiting_location)
-        await message.answer('Фото получено. Отправьте геолокацию: текущую или выбранную вручную (📎 → Геопозиция).')
+        await message.answer('Фото есть. Теперь отправьте место: 📎 → Геопозиция.')
 
 
 URGENCY_KEYBOARD = [[{'text': '🕊 Не срочно', 'callback_data': 'urg:0'},
@@ -88,8 +87,7 @@ async def process_location(message: Message, state: FSMContext):
         return
     from backend.telegram_bot.handlers.rating import keyboard
     await state.set_state(ApplicationStates.waiting_urgency)
-    await message.answer('Насколько срочно? Срочная заявка сразу появится в ленте и на карте, '
-                         'людям рядом придёт уведомление.', reply_markup=keyboard(URGENCY_KEYBOARD))
+    await message.answer('Это срочно? Срочная заявка сразу попадёт в ленту.', reply_markup=keyboard(URGENCY_KEYBOARD))
 
 
 async def select_urgency(callback: CallbackQuery, state: FSMContext):
@@ -143,9 +141,8 @@ async def finish(bot, reply, user, state):
             return
     await state.clear()
     from backend.telegram_bot.handlers.rating import keyboard
-    await reply('Срочная заявка опубликована в ленте и на карте. '
-                'Пользователям рядом отправлено оповещение.' if urgent else
-                'Объявление отправлено на модерацию. Мы сообщим, когда оно будет опубликовано.',
+    await reply('Заявка опубликована, людям рядом пришло оповещение.' if urgent else
+                'Отправлено на модерацию. Сообщим, когда опубликуем.',
                 reply_markup=keyboard([buttons]) if buttons else None)
 
 

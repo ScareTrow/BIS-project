@@ -120,9 +120,9 @@ def test_cross_site_mutations_are_refused(client):
     assert response.status_code == 403
 
 
-def test_meta_lists_five_categories(client):
+def test_meta_lists_six_categories(client):
     meta = client.get('/api/meta').json
-    assert [c['code'] for c in meta['categories']] == ['food', 'clothing', 'household', 'delivery', 'health']
+    assert [c['code'] for c in meta['categories']] == ['food', 'clothing', 'household', 'delivery', 'health', 'other']
     assert 'Алматы' in meta['cities']
 
 

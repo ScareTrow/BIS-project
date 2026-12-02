@@ -16,6 +16,7 @@ BOT_CATEGORIES = {
     'household': '🔧 Бытовая и социальная помощь',
     'delivery': '🚚 Доставка',
     'health': '💊 Здоровье и безопасность',
+    'other': '📦 Другое',
 }
 
 
@@ -90,9 +91,7 @@ async def select_category(callback: CallbackQuery, state: FSMContext):
     await callback.answer()
     await source.edit_text(
         f'Категория: {BOT_CATEGORIES[code]}\n\n'
-        'Отправьте описание длиной от 10 до 1000 символов. '
-        'Затем, если хотите, приложите фото JPEG/PNG до 10 МБ и отправьте геолокацию. '
-        'После отправки редактирование будет недоступно.'
+        'Опишите, что нужно. Можно сразу приложить фото.'
     )
 
 

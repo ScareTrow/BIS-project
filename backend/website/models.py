@@ -15,6 +15,7 @@ class ApplicationCategory(enum.Enum):
     HOUSEHOLD = "household"
     DELIVERY = "delivery"
     HEALTH = "health"
+    OTHER = "other"
 
 
 CATEGORY_NAMES = {
@@ -23,6 +24,7 @@ CATEGORY_NAMES = {
     'household': 'Бытовая и социальная помощь',
     'delivery': 'Доставка',
     'health': 'Здоровье и безопасность',
+    'other': 'Другое',
 }
 
 

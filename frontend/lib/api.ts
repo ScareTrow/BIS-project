@@ -1,6 +1,6 @@
 import axios from 'axios';
 
-export type ApplicationCategory = 'food' | 'clothing' | 'household' | 'delivery' | 'health';
+export type ApplicationCategory = 'food' | 'clothing' | 'household' | 'delivery' | 'health' | 'other';
 export type AdKind = 'need' | 'offer';
 export type RequestStatus = 'pending' | 'open' | 'in_progress' | 'completed' | 'rejected' | 'cancelled';
 export type ResponseStatus = 'pending' | 'accepted' | 'declined' | 'withdrawn' | 'cancelled' | 'completed' | 'excluded';

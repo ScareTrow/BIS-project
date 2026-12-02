@@ -320,3 +320,10 @@ def test_uploads_follow_request_visibility(app, author, moderator, client):
     assert author.get(photo).status_code == 200
     moderator.post(f'/api/admin/applications/{ref}/approve')
     assert client.get(photo).status_code == 200
+
+
+def test_other_category(author, client):
+    created = create_request(author, urgent=True, category='other', description='Нужно помочь с чем-то необычным')
+    assert created.status_code == 201
+    assert client.get('/api/applications?category=other').json['items'][0]['category_name'] == 'Другое'
+    assert 'other' in [c['code'] for c in client.get('/api/meta').json['categories']]

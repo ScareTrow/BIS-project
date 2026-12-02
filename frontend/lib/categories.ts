@@ -1,4 +1,4 @@
-import { HeartPulse, Shirt, ShoppingBasket, Truck, Wrench, type LucideIcon } from 'lucide-react';
+import { Ellipsis, HeartPulse, Shirt, ShoppingBasket, Truck, Wrench, type LucideIcon } from 'lucide-react';
 import type { AdKind, Application, ApplicationCategory, RequestStatus, ResponseStatus } from './api';
 
 export const CATEGORY_META: Record<ApplicationCategory, { Icon: LucideIcon; color: string; label: string }> = {
@@ -7,6 +7,7 @@ export const CATEGORY_META: Record<ApplicationCategory, { Icon: LucideIcon; colo
   household: { Icon: Wrench, color: '#b45309', label: 'Бытовая и социальная помощь' },
   delivery: { Icon: Truck, color: '#0e7490', label: 'Доставка' },
   health: { Icon: HeartPulse, color: '#be123c', label: 'Здоровье и безопасность' },
+  other: { Icon: Ellipsis, color: '#475569', label: 'Другое' },
 };
 
 export const ALL_CATEGORIES = Object.keys(CATEGORY_META) as ApplicationCategory[];
