@@ -2,36 +2,43 @@
 
 import { Sheet } from '@/components/ui/Sheet';
 import { useToast } from '@/components/ui/Toast';
-import { apiClient, errorText, type AdKind, type ApplicationCategory } from '@/lib/api';
+import { apiClient, errorText, type AdKind, type ApplicationCategory, type LocationPoint } from '@/lib/api';
 import { ALL_CATEGORIES, CATEGORY_META } from '@/lib/categories';
 import { useCreate } from '@/lib/create';
 import { clearDraft, emptyDraft, loadDraft, loadPhotos, saveDraft, savePhotos, type Draft } from '@/lib/draft';
 import { useFeed } from '@/lib/feed';
 import { validateRequestPhotos } from '@/lib/requestValidation';
 import { useStore } from '@/lib/store';
-import { AlertTriangle, Camera, Gift, HandHelping, MapPin, Minus, Plus, X } from 'lucide-react';
+import { getCityByName } from '@/lib/kazakhstanCities';
+import { useNearby } from '@/lib/nearby';
+import { AlertTriangle, Camera, Gift, HandHelping, MapPin, Minus, Plus, Search, X } from 'lucide-react';
+import dynamic from 'next/dynamic';
 import { usePathname, useRouter } from 'next/navigation';
 import { useEffect, useRef, useState } from 'react';
+import type { Mark } from './PointMap.client';
+
+const mapLoading = () => <div className="h-full w-full animate-pulse rounded-xl bg-gray-100" />;
+const PointPickerMap = dynamic(() => import('./PointMap.client'), { ssr: false, loading: mapLoading });
+const PointsPreview = dynamic(() => import('./PointMap.client').then(module => module.PointsPreview), { ssr: false, loading: mapLoading });
+const ALMATY: [number, number] = [43.2220, 76.8512];
+type Target = 'location' | 'destination';
 
 const TEXT_MIN = 10;
 const TEXT_MAX = 1000;
 
 /** Step-by-step creation over the main page. The draft is kept on close, reload and lost connection. */
 export default function CreateWizard() {
-  const { open, preset, picking, picked, close, pick } = useCreate();
+  const { open, preset, close } = useCreate();
   const user = useStore(state => state.user);
   if (!open || !user?.is_authenticated) return null;
-  return <Wizard preset={preset} hidden={picking} picked={picked} onClose={close} onPick={pick} />;
+  return <Wizard preset={preset} onClose={close} />;
 }
 
-function Wizard({ preset, hidden, picked, onClose, onPick }: {
-  preset: AdKind | null; hidden: boolean; picked: Draft['location']; onClose: () => void; onPick: (hint?: string) => void;
-}) {
+function Wizard({ preset, onClose }: { preset: AdKind | null; onClose: () => void }) {
   const router = useRouter();
   const pathname = usePathname();
   const toast = useToast();
   const refresh = useFeed(state => state.refresh);
-  const setView = useFeed(state => state.setView);
   const [draft, setDraft] = useState<Draft>(() => {
     const saved = loadDraft();
     if (saved && (saved.description || saved.category || saved.location)) return saved;
@@ -42,24 +49,12 @@ function Wizard({ preset, hidden, picked, onClose, onPick }: {
   const [errors, setErrors] = useState<Record<string, string>>({});
   const [busy, setBusy] = useState(false);
   const sending = useRef(false);
-  const viewBefore = useRef(useFeed.getState().view);
-  // Which point the map is picking: the main one (A) or, for delivery, where to deliver (B).
-  const pickTarget = useRef<'location' | 'destination'>('location');
+  // The point being picked on the map inside the form: the main one (A) or, for delivery, where to deliver (B).
+  const [picking, setPicking] = useState<Target | null>(null);
 
   useEffect(() => { void loadPhotos().then(files => { setPhotos(files); setPhotosLoaded(true); }); }, []);
   useEffect(() => { saveDraft(draft); }, [draft]);
   useEffect(() => { if (photosLoaded) void savePhotos(photos); }, [photos, photosLoaded]);
-  // The point confirmed on the main map comes back here.
-  useEffect(() => {
-    if (picked) {
-      const target = pickTarget.current;
-      setDraft(current => ({ ...current, [target]: picked }));
-      setErrors(current => ({ ...current, [target]: '' }));
-    }
-    if (!hidden) setView(viewBefore.current);
-  // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [picked, hidden]);
-
   const need = draft.kind === 'need';
   const total = need ? 3 : 2;
   const delivery = draft.category === 'delivery';
@@ -86,11 +81,10 @@ function Wizard({ preset, hidden, picked, onClose, onPick }: {
     update({ step: draft.step + 1 });
   }
 
-  function startPick(target: 'location' | 'destination' = 'location') {
-    pickTarget.current = target;
-    viewBefore.current = useFeed.getState().view;
-    if (pathname !== '/') router.push('/');
-    onPick(!delivery ? '' : target === 'location' ? 'Точка А: откуда забрать' : 'Точка Б: куда доставить');
+  function savePoint(target: Target, point: LocationPoint) {
+    setDraft(current => ({ ...current, [target]: point }));
+    setErrors(current => ({ ...current, [target]: '' }));
+    setPicking(null);
   }
 
   async function submit() {
@@ -131,7 +125,12 @@ function Wizard({ preset, hidden, picked, onClose, onPick }: {
     }
   }
 
-  if (hidden) return null;
+  if (picking) {
+    const pickTitle = !delivery ? 'Укажите место' : picking === 'location' ? 'Точка А: откуда забрать' : 'Точка Б: куда доставить';
+    return <Sheet title={pickTitle} onClose={onClose} className="md:max-w-xl">
+      <PickStep draft={draft} target={picking} delivery={delivery} onCancel={() => setPicking(null)} onDone={point => savePoint(picking, point)} />
+    </Sheet>;
+  }
 
   const title = !draft.kind ? 'Создать объявление'
     : draft.step === 1 ? (need ? 'Какая помощь вам нужна?' : 'Чем вы можете помочь?')
@@ -162,7 +161,7 @@ function Wizard({ preset, hidden, picked, onClose, onPick }: {
     </div>}>
     {!draft.kind && <KindStep onChoose={kind => update({ kind, step: 1, ...(kind === 'offer' ? { urgent: false, helpers: 1 } : {}) })} />}
     {draft.kind && draft.step === 1 && <DetailsStep draft={draft} update={update} photos={photos} setPhotos={setPhotos} errors={errors} />}
-    {draft.kind && draft.step === 2 && <LocationStep draft={draft} onPick={startPick} errors={errors} />}
+    {draft.kind && draft.step === 2 && <LocationStep draft={draft} onPick={target => setPicking(target || 'location')} errors={errors} />}
     {need && draft.step === 3 && <ExtrasStep draft={draft} update={update} />}
     {(draft.description || draft.category) && <button type="button" className="mt-6 text-xs text-gray-500 underline"
       onClick={() => { clearDraft(); setPhotos([]); setErrors({}); setDraft(emptyDraft()); }}>Очистить черновик и начать заново</button>}
@@ -257,7 +256,82 @@ function LocationStep({ draft, onPick, errors }: {
             onPick={() => onPick('destination')} error={errors.destination} />
         </>
       : <PointField point={draft.location} empty="Указать место на карте" onPick={() => onPick('location')} error={errors.location} />}
+    {delivery && draft.location && draft.destination && <div className="h-48 overflow-hidden rounded-xl border border-gray-200">
+      <PointsPreview marks={[
+        { letter: 'А', point: [draft.location.latitude, draft.location.longitude] },
+        { letter: 'Б', point: [draft.destination.latitude, draft.destination.longitude] },
+      ]} />
+    </div>}
     <p className="text-sm text-gray-600">Гости увидят только примерное место. Точный адрес видят вошедшие пользователи; номер квартиры сообщите лично.</p>
+  </div>;
+}
+
+function PickStep({ draft, target, delivery, onCancel, onDone }: {
+  draft: Draft; target: Target; delivery: boolean; onCancel: () => void; onDone: (point: LocationPoint) => void;
+}) {
+  const position = useNearby(state => state.position);
+  const city = useFeed(state => state.city);
+  const reader = useRef<(() => [number, number]) | null>(null);
+  const [busy, setBusy] = useState(false);
+  const [query, setQuery] = useState('');
+  const [results, setResults] = useState<LocationPoint[]>([]);
+  const [message, setMessage] = useState('');
+  const [jump, setJump] = useState<[number, number] | null>(null);
+  const [center] = useState<[number, number]>(() => {
+    const own = draft[target];
+    const other = target === 'location' ? draft.destination : draft.location;
+    const known = own || (delivery ? other : null);
+    if (known) return [known.latitude, known.longitude];
+    if (position) return position;
+    const cityPoint = city && city !== 'all' ? getCityByName(city) : undefined;
+    return cityPoint ? [cityPoint.lat, cityPoint.lng] : ALMATY;
+  });
+  const others: Mark[] = [];
+  if (delivery && target === 'destination' && draft.location) others.push({ letter: 'А', point: [draft.location.latitude, draft.location.longitude] });
+  if (delivery && target === 'location' && draft.destination) others.push({ letter: 'Б', point: [draft.destination.latitude, draft.destination.longitude] });
+
+  async function confirm() {
+    const point = reader.current?.();
+    if (!point) return;
+    setBusy(true);
+    let address = '';
+    try { address = (await apiClient.reverseLocation(point[0], point[1])).address || ''; } catch { /* the point works without an address */ }
+    onDone({ latitude: point[0], longitude: point[1], address });
+  }
+
+  async function search(event: React.FormEvent) {
+    event.preventDefault();
+    if (query.trim().length < 3) { setMessage('Введите не меньше 3 символов'); return; }
+    setMessage('');
+    try {
+      const points = await apiClient.searchLocations(query.trim(), city === 'all' ? '' : city);
+      setResults(points);
+      if (!points.length) setMessage('Ничего не нашли. Передвиньте карту к нужному месту.');
+    } catch { setMessage('Поиск временно недоступен. Передвиньте карту к нужному месту.'); }
+  }
+
+  return <div className="flex flex-col gap-3">
+    <form onSubmit={search} className="flex gap-2">
+      <label className="sr-only" htmlFor="pick-search">Найти адрес</label>
+      <input id="pick-search" value={query} onChange={event => setQuery(event.target.value)} placeholder="Найти адрес"
+        className="min-w-0 flex-1 rounded-xl border border-gray-300 px-3 py-2.5 text-base outline-none focus:border-primary" />
+      <button type="submit" aria-label="Найти" className="grid h-11 w-11 place-items-center rounded-xl bg-gray-100 text-gray-700"><Search aria-hidden="true" className="h-5 w-5" /></button>
+    </form>
+    {message && <p role="status" className="text-sm text-gray-700">{message}</p>}
+    {!!results.length && <ul className="max-h-40 divide-y overflow-y-auto rounded-xl border">
+      {results.map((point, index) => <li key={index}><button type="button" className="w-full p-3 text-left text-sm hover:bg-gray-50"
+        onClick={() => { setJump([point.latitude, point.longitude]); setResults([]); }}>{point.address}</button></li>)}
+    </ul>}
+    <div className="h-[calc(100dvh-20rem)] min-h-[260px] md:h-[24rem]">
+      <PointPickerMap center={center} letter={delivery ? (target === 'location' ? 'А' : 'Б') : undefined} others={others} reader={reader} jump={jump} />
+    </div>
+    <p className="text-sm text-gray-600">Передвиньте карту, чтобы метка указывала на нужное место, и нажмите «Подтвердить точку».</p>
+    <div className="flex gap-2">
+      <button type="button" onClick={onCancel} className="rounded-xl border border-gray-300 px-5 py-3 font-semibold text-gray-800 hover:bg-gray-50">Назад</button>
+      <button type="button" onClick={confirm} disabled={busy} className="flex-1 rounded-xl bg-primary px-5 py-3 font-semibold text-white hover:bg-primary-dark disabled:opacity-60">
+        {busy ? 'Сохраняем…' : 'Подтвердить точку'}
+      </button>
+    </div>
   </div>;
 }
 
