@@ -58,7 +58,9 @@ def test_form_validation(author):
     assert create_request(author, latitude='200').status_code == 400
     response = author.post('/api/applications', data=dict(category='food', description='Нужна помощь с продуктами',
                            latitude='43.2', longitude='76.9'), content_type='multipart/form-data')
-    assert response.status_code == 400 and 'фотограф' in response.json['error']
+    # Photos are optional: an ad without them is accepted and has an empty gallery.
+    assert response.status_code == 201, response.json
+    assert author.get(f"/api/applications/{response.json['public_id']}").json['photos'] == []
 
 
 def test_full_scenario_with_several_helpers(app, author, helper, moderator, test_user, helper_user):

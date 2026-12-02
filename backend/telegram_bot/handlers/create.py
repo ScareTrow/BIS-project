@@ -75,7 +75,7 @@ async def select_category(callback: CallbackQuery, state: FSMContext):
     await source.edit_text(
         f'Категория: {BOT_CATEGORIES[code]}\n\n'
         'Отправьте описание длиной от 10 до 1000 символов. '
-        'Затем приложите фото JPEG/PNG до 10 МБ и отправьте геолокацию. '
+        'Затем, если хотите, приложите фото JPEG/PNG до 10 МБ и отправьте геолокацию. '
         'После отправки редактирование будет недоступно.'
     )
 

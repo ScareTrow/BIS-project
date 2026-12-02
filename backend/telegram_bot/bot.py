@@ -71,6 +71,7 @@ def create_dispatcher(storage=None):
         ApplicationStates.waiting_description,
         F.photo | F.document | F.text
     )
+    dp.message.register(common.process_location, ApplicationStates.waiting_photo, F.location)
     dp.message.register(common.process_photo, ApplicationStates.waiting_photo)
     dp.message.register(common.save_volunteer_location, ApplicationStates.waiting_volunteer_location, F.location)
     dp.edited_message.register(common.update_live_location, F.location)

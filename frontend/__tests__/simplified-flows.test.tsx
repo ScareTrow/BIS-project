@@ -92,6 +92,12 @@ test('cards show type and urgency as text, without response counts', () => {
   expect(screen.queryByText(/отклик/i)).not.toBeInTheDocument();
 });
 
+test('cards are text only: photos open with the ad', () => {
+  const { container } = render(<AdCard ad={ad({ photos: ['/api/uploads/a.jpg'] })} href="/?ad=abc" />);
+  expect(container.querySelector('img[src*="uploads"]')).toBeNull();
+  expect(screen.getByTitle('Есть фото')).toBeInTheDocument();
+});
+
 test('the wizard asks the type first and validates before the next step', async () => {
   useStore.setState({ user });
   useCreate.getState().start();
@@ -122,6 +128,7 @@ test('helpers', () => {
   expect(safeNext('//evil.example')).toBeNull();
   expect(safeNext('https://evil.example')).toBeNull();
   expect(formatPhone('87011234567')).toBe('+7 701 123 45 67');
-  expect(validateRequestPhotos([])).toMatch('от 1 до 3');
+  expect(validateRequestPhotos([])).toBeNull();
+  expect(validateRequestPhotos([], { min: 1 })).toMatch('от 1 до 3');
   expect(validateRequestPhotos([new File(['x'], 'a.gif', { type: 'image/gif' })])).toMatch('JPEG');
 });

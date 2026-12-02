@@ -213,7 +213,7 @@ export const translations: Record<string, readonly [string, string, string]> = {
   'request.create.descriptionError': ['Описание должно содержать от 10 до 1000 символов', 'Сипаттама 10–1000 таңбадан тұруы тиіс', 'Description must be 10–1000 characters'],
   'request.create.review': ['Заявка появится на карте после проверки.', 'Өтінім тексерілгеннен кейін картада көрінеді.', 'The request appears on the map after review.'],
   'request.create.submit': ['Отправить на проверку', 'Тексеруге жіберу', 'Submit for review'],
-  'request.create.photos': ['Фото: от 1 до 3, JPEG/PNG, до 10 МБ каждое', '1–3 JPEG/PNG фотосуреті, әрқайсысы 10 МБ дейін', 'Photos: 1–3 JPEG/PNG files, up to 10 MB each'],
+  'request.create.photos': ['Фото (необязательно): до 3, JPEG/PNG, до 10 МБ каждое', 'Фото (міндетті емес): 3 JPEG/PNG дейін, әрқайсысы 10 МБ дейін', 'Photos (optional): up to 3 JPEG/PNG files, up to 10 MB each'],
   'photo.count': ['Приложите от 1 до 3 фотографий JPEG/PNG', '1–3 JPEG/PNG фотосуретін тіркеңіз', 'Attach 1–3 JPEG/PNG photos'],
   'photo.empty': ['Файл пуст', 'Файл бос', 'File is empty'],
   'photo.size': ['Файл слишком большой (максимум 10 МБ)', 'Файл тым үлкен (ең көбі 10 МБ)', 'File too large (maximum 10 MB)'],

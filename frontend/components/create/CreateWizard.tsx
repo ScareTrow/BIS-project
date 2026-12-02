@@ -237,7 +237,7 @@ function DetailsStep({ draft, update, photos, setPhotos, errors }: {
       </span>
     </label>
     <div className="space-y-2">
-      <p className="text-sm font-semibold text-gray-900">Фото <span className="font-normal text-gray-500">— от 1 до 3, JPEG или PNG</span></p>
+      <p className="text-sm font-semibold text-gray-900">Фото <span className="font-normal text-gray-500">— необязательно, до 3, JPEG или PNG</span></p>
       <div className="flex flex-wrap gap-2">
         {photos.map((photo, index) => <div key={photo.name + index} className="relative h-24 w-24 overflow-hidden rounded-xl border">
           {urls[index] && <img src={urls[index]} alt={`Фото ${index + 1}`} className="h-full w-full object-cover" />}

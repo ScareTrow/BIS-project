@@ -55,11 +55,17 @@ async def process_description(message: Message, state: FSMContext):
         await message.answer('Описание и фото получены. Отправьте геолокацию заявки (📎 → Геопозиция).')
     else:
         await state.set_state(ApplicationStates.waiting_photo)
-        await message.answer('Теперь отправьте фотографию JPEG/PNG, до 10 МБ.')
+        await message.answer('Приложите фото JPEG/PNG до 10 МБ, если хотите (необязательно). '
+                             'Или сразу отправьте геолокацию (📎 → Геопозиция).')
 
 
 async def process_photo(message: Message, state: FSMContext):
     if not await require_auth(message, state):
+        return
+    if not (message.photo or message.document):
+        # Photos are optional: any text here skips them.
+        await state.set_state(ApplicationStates.waiting_location)
+        await message.answer('Без фото. Отправьте геолокацию: текущую или выбранную вручную (📎 → Геопозиция).')
         return
     if await remember_photo(message, state):
         await state.set_state(ApplicationStates.waiting_location)
@@ -75,10 +81,6 @@ async def process_location(message: Message, state: FSMContext):
     if not user:
         return
     data = await state.get_data()
-    if not data.get('photo_file_id'):
-        await state.set_state(ApplicationStates.waiting_photo)
-        await message.answer('Для объявления нужна фотография JPEG/PNG, до 10 МБ.')
-        return
     await state.update_data(latitude=message.location.latitude, longitude=message.location.longitude)
     if data.get('kind') == 'offer':
         await finish(message.bot, message.answer, user, state)
@@ -110,19 +112,21 @@ async def finish(bot, reply, user, state):
     app = create_app()
     with app.app_context():
         try:
-            file = await bot.get_file(data['photo_file_id'])
-            if file.file_size and file.file_size > MAX_FILE_BYTES:
-                raise ValueError('Файл слишком большой (максимум 10 МБ)')
-            content = io.BytesIO()
-            await bot.download_file(file.file_path, destination=content)
-            content.seek(0)
-            photo = FileStorage(stream=content, filename=data.get('photo_filename', 'photo.jpg'))
+            photos = []
+            if data.get('photo_file_id'):
+                file = await bot.get_file(data['photo_file_id'])
+                if file.file_size and file.file_size > MAX_FILE_BYTES:
+                    raise ValueError('Файл слишком большой (максимум 10 МБ)')
+                content = io.BytesIO()
+                await bot.download_file(file.file_path, destination=content)
+                content.seek(0)
+                photos.append(FileStorage(stream=content, filename=data.get('photo_filename', 'photo.jpg')))
             from backend.website.api import lookup_place
             latitude, longitude = workflow.parse_point(data.get('latitude'), data.get('longitude'))
             city, address = lookup_place(latitude, longitude)
             application = workflow.create_request(
                 user.id, kind=data.get('kind') or 'need', category=data.get('category'),
-                description=data.get('description', ''), latitude=latitude, longitude=longitude, photos=[photo],
+                description=data.get('description', ''), latitude=latitude, longitude=longitude, photos=photos,
                 address=address, city=city, urgent=bool(data.get('urgent')), via='telegram')
             db.session.commit()
             buttons = workflow.open_button(application)

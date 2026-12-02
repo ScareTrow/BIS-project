@@ -65,7 +65,9 @@ def validate_upload(file, *, document=False):
 
 
 def validate_photos(files):
-    if not 1 <= len(files) <= MAX_PHOTOS:
-        raise UploadValidationError('Приложите от 1 до 3 фотографий JPEG/PNG')
+    # Photos are optional: the author decides whether to add them.
+    files[:] = [file for file in files if file and file.filename]
+    if len(files) > MAX_PHOTOS:
+        raise UploadValidationError('Не более 3 фотографий JPEG/PNG')
     for file in files:
         validate_upload(file)

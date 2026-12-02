@@ -1,4 +1,4 @@
-export function validateRequestPhotos(photos: File[], { min = 1, max = 3 } = {}): string | null {
+export function validateRequestPhotos(photos: File[], { min = 0, max = 3 } = {}): string | null {
   if (photos.length < min || photos.length > max) return min ? 'Приложите от 1 до 3 фотографий' : 'Не более 3 фотографий';
   for (const photo of photos) {
     if (photo.size === 0) return 'Файл пуст';
