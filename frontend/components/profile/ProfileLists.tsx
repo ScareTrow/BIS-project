@@ -84,7 +84,7 @@ function ApplicationRow({ application, status }: { application: Application; sta
 
 function PeriodTabs({ period, onChange, counts }: { period: Period; onChange: (period: Period) => void; counts: [number, number] }) {
   return <div role="tablist" aria-label="Период" className="inline-flex rounded-md bg-gray-100 p-1 text-sm">
-    {([['current', 'Текущие', counts[0]], ['history', 'История', counts[1]]] as const).map(([value, label, count]) =>
+    {([['current', 'Активные', counts[0]], ['history', 'Неактивные', counts[1]]] as const).map(([value, label, count]) =>
       <button key={value} type="button" role="tab" aria-selected={period === value} onClick={() => onChange(value)}
         className={`rounded px-3 py-1.5 font-medium ${period === value ? 'bg-white text-gray-900 shadow-sm' : 'text-gray-600 hover:text-gray-900'}`}>
         {label} <span className="text-gray-500">{count}</span>
@@ -110,7 +110,7 @@ function Section<T>({ items, isCurrent, action, render }: {
       <PeriodTabs period={period} onChange={setPeriod} counts={[current.length, history.length]} />
       {shown.length
         ? <ul className="divide-y divide-gray-100 overflow-hidden rounded-lg border border-gray-200">{shown.map(render)}</ul>
-        : <p className="text-sm text-gray-600">{period === 'current' ? 'Сейчас ничего нет.' : 'История пока пуста.'}</p>}
+        : <p className="text-sm text-gray-600">{period === 'current' ? 'Сейчас ничего нет.' : 'Неактивных пока нет.'}</p>}
     </>}
   </div>;
 }

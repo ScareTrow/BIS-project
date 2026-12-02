@@ -35,20 +35,20 @@ test('my ads split into current and history', () => {
   ]} />);
   expect(screen.getByText('Текущая')).toBeInTheDocument();
   expect(screen.queryByText('Готовая')).not.toBeInTheDocument();
-  fireEvent.click(screen.getByRole('tab', { name: /История/ }));
+  fireEvent.click(screen.getByRole('tab', { name: /Неактивные/ }));
   expect(screen.getByText('Готовая')).toBeInTheDocument();
 });
 
 test('empty tabs show only the action button, without the list', () => {
   render(<MyAds items={[]} />);
   expect(screen.getByRole('link', { name: 'Создать объявление' })).toHaveAttribute('href', '/?create=1');
-  expect(screen.queryByRole('tab', { name: /Текущие/ })).not.toBeInTheDocument();
+  expect(screen.queryByRole('tab', { name: /Активные/ })).not.toBeInTheDocument();
 });
 
 test('empty responses offer to find requests nearby', () => {
   render(<MyResponses items={[]} />);
   expect(screen.getByRole('link', { name: 'Найти объявления рядом' })).toHaveAttribute('href', '/');
-  expect(screen.queryByRole('tab', { name: /Текущие/ })).not.toBeInTheDocument();
+  expect(screen.queryByRole('tab', { name: /Активные/ })).not.toBeInTheDocument();
 });
 
 test('addresses are shortened', () => {
