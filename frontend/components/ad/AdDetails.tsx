@@ -1,5 +1,6 @@
 'use client';
 
+import { ComplaintList } from '@/components/admin/admin';
 import { PhotoDialog } from '@/components/common/PhotoGallery';
 import { AvatarImage } from '@/components/layout/Header';
 import { StarRating } from '@/components/ui/StarRating';
@@ -79,6 +80,7 @@ export function AdBody({ ad, run, busy, message }: { ad: Application; run: Run; 
     {ad.is_own && <OwnerPanel ad={ad} run={run} busy={busy} />}
     {!ad.is_own && ad.my_response && <ParticipantPanel ad={ad} run={run} busy={busy} />}
     {user?.isAdmin && <ModeratorPanel ad={ad} run={run} busy={busy} />}
+    {user?.isAdmin && <ComplaintList reports={ad.reports} />}
     {message && <p role={message.error ? 'alert' : 'status'} className={`rounded-lg px-3 py-2 text-sm ${message.error ? 'bg-red-50 text-red-900' : 'bg-green-50 text-green-900'}`}>{message.text}</p>}
     {!ad.is_own && signedIn && ad.actions?.includes('report') && <ReportForm ad={ad} />}
   </div>;
@@ -351,6 +353,10 @@ function ReportForm({ ad }: { ad: Application }) {
   const [reason, setReason] = useState('');
   const [state, setState] = useState<{ busy?: boolean; done?: boolean; error?: string }>({});
   if (state.done) return <p className="text-sm text-gray-600">Жалоба отправлена модераторам. Спасибо!</p>;
+  if (ad.reported) return <button type="button" disabled title="Вы уже отправили жалобу на это объявление"
+    className="inline-flex cursor-not-allowed items-center gap-1.5 text-sm text-gray-300">
+    <Flag aria-hidden="true" className="h-4 w-4" />Жалоба отправлена
+  </button>;
   if (!open) return <button type="button" onClick={() => setOpen(true)} className="inline-flex items-center gap-1.5 text-sm text-gray-500 hover:text-gray-800">
     <Flag aria-hidden="true" className="h-4 w-4" />Пожаловаться
   </button>;

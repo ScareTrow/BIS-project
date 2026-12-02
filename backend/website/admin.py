@@ -10,7 +10,7 @@ from werkzeug.exceptions import BadRequest, Conflict, Forbidden, NotFound
 from . import db, workflow
 from .api import find_application, form_or_json, ok, page_args, serialize
 from .auth import session_user
-from .models import Application, Kind, Priority, RequestStatus as S, User
+from .models import Application, Kind, Notification, Priority, RequestStatus as S, User
 from .notifications import create_notification
 
 admin = Blueprint('admin', __name__)
@@ -41,11 +41,18 @@ def unreviewed_public():
     return (Application.moderated_at.is_(None)) & (Application.status.in_(S.LIVE))
 
 
+def reported():
+    """Ads somebody complained about."""
+    ids = db.session.query(Notification.related_application_id).filter(Notification.notification_type == 'ad_report')
+    return Application.id.in_(ids)
+
+
 @admin.get('/api/admin/counts')
 @moderator_required
 def counts():
     return jsonify(pending=Application.query.filter_by(status=S.PENDING).count(),
-                   unreviewed_urgent=Application.query.filter(unreviewed_public()).count())
+                   unreviewed_urgent=Application.query.filter(unreviewed_public()).count(),
+                   reported=Application.query.filter(reported(), Application.status.notin_(S.FINAL)).count())
 
 
 @admin.get('/api/admin/applications')
@@ -58,6 +65,8 @@ def applications():
         query = query.filter(or_(Application.status == S.PENDING, unreviewed_public()))
     elif status == 'hidden':
         query = query.filter(Application.hidden_at.isnot(None), Application.status == S.OPEN)
+    elif status == 'reported':
+        query = query.filter(reported())
     elif status in S.ALL:
         query = query.filter(Application.status == status)
     elif status != 'all':

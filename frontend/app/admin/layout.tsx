@@ -18,11 +18,12 @@ export default function AdminLayout({ children }: { children: ReactNode }) {
   const pathname = usePathname() || '';
   const { user } = useStore();
   const [queue, setQueue] = useState(0);
+  const [reported, setReported] = useState(0);
 
   useEffect(() => {
     if (!user?.isAdmin) return;
     let active = true;
-    const load = () => apiClient.adminCounts().then(data => { if (active) setQueue(data.pending + data.unreviewed_urgent); }).catch(() => {});
+    const load = () => apiClient.adminCounts().then(data => { if (active) { setQueue(data.pending + data.unreviewed_urgent); setReported(data.reported || 0); } }).catch(() => {});
     void load();
     window.addEventListener(ADMIN_COUNTS_EVENT, load);
     return () => { active = false; window.removeEventListener(ADMIN_COUNTS_EVENT, load); };
@@ -42,6 +43,7 @@ export default function AdminLayout({ children }: { children: ReactNode }) {
               className={`flex items-center gap-2 whitespace-nowrap border-b-2 px-3 py-3 text-sm font-medium ${active ? 'border-blue-600 text-blue-700' : 'border-transparent text-gray-600 hover:text-gray-900'}`}>
               <Icon className="h-4 w-4" />{label}
               {exact && queue > 0 && <span className="rounded-full bg-yellow-500 px-2 py-0.5 text-xs font-bold text-white">{queue}</span>}
+              {href === '/admin/applications' && reported > 0 && <span title="Объявления с жалобами" className="rounded-full bg-red-600 px-2 py-0.5 text-xs font-bold text-white">{reported}</span>}
             </Link>;
           })}
         </nav>

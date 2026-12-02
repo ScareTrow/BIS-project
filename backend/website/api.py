@@ -142,6 +142,10 @@ def serialize(application, user=None, *, detail=False):
                          and workflow.is_offer(application)) if mine else None,
         actions=workflow.allowed_actions(application, user),
     )
+    if user is not None and not own:
+        data['reported'] = report_notifications(application, user.id).first() is not None
+    if moderator:
+        data['reports'] = complaints(application)
     # Contacts only for the people who agreed to help each other: accepted helpers / the recipient.
     if user is not None and not own and (moderator or participant(application, user)):
         data['author_contact'] = dict(phone=application.user.phone)
@@ -156,6 +160,27 @@ def serialize(application, user=None, *, detail=False):
             can_rate=own and r in workflow.unrated_responses(application, user.id),
         ) for r in application.responses]
     return data
+
+
+def report_notifications(application, reporter_id=None):
+    query = Notification.query.filter_by(related_application_id=application.id, notification_type='ad_report')
+    if reporter_id is not None:
+        query = query.filter_by(related_user_id=reporter_id)
+    return query
+
+
+def complaints(application):
+    """Complaints about the ad, one per reporter (each moderator got a copy of the same complaint)."""
+    seen, result = set(), []
+    prefix = f'{workflow.title(application)}: '
+    for item in report_notifications(application).order_by(Notification.created_at.desc()):
+        if item.related_user_id in seen:
+            continue
+        seen.add(item.related_user_id)
+        reason = item.message[len(prefix):] if item.message.startswith(prefix) else item.message.partition(': ')[2] or item.message
+        reporter = db.session.get(User, item.related_user_id) if item.related_user_id else None
+        result.append(dict(reporter=person(reporter), reason=reason, created_at=item.created_at.isoformat()))
+    return result
 
 
 def find_application(reference):
@@ -283,8 +308,7 @@ def report(application, reason):
     if reporter.id == application.user_id:
         raise BadRequest('Нельзя пожаловаться на своё объявление')
     reason = workflow.clean_text(reason, 'Причина', 3, 500)
-    if Notification.query.filter_by(related_application_id=application.id, related_user_id=reporter.id,
-                                    notification_type='ad_report').first():
+    if report_notifications(application, reporter.id).first() is not None:
         raise Conflict('Вы уже отправили жалобу на это объявление')
     moderators = User.query.filter(or_(User.isAdmin.is_(True), User.is_super_admin.is_(True))).all()
     for moderator in moderators:

@@ -6,7 +6,7 @@ import { apiClient, type Application } from '@/lib/api';
 import { REQUEST_STATUS } from '@/lib/categories';
 import { useEffect, useState } from 'react';
 
-const STATUSES = ['all', 'pending', 'open', 'in_progress', 'hidden', 'completed', 'rejected', 'cancelled'] as const;
+const STATUSES = ['all', 'reported', 'pending', 'open', 'in_progress', 'hidden', 'completed', 'rejected', 'cancelled'] as const;
 const KINDS = [['', 'Все типы'], ['need', 'Нужна помощь'], ['offer', 'Предлагаю помощь']] as const;
 
 export default function AdminApplications() {
@@ -30,7 +30,7 @@ export default function AdminApplications() {
     <h1 className="text-2xl font-bold">Все объявления</h1>
     <div className="grid gap-3 sm:grid-cols-3 lg:max-w-3xl">
       <Select label="Статус" value={status} onChange={setStatus}
-        options={STATUSES.map(value => ({ value, label: value === 'all' ? 'Все' : value === 'hidden' ? 'Скрытые как неактуальные' : REQUEST_STATUS[value].label }))} />
+        options={STATUSES.map(value => ({ value, label: value === 'all' ? 'Все' : value === 'reported' ? 'С жалобами' : value === 'hidden' ? 'Скрытые как неактуальные' : REQUEST_STATUS[value].label }))} />
       <Select label="Тип" value={kind} onChange={setKind} options={KINDS.map(([value, label]) => ({ value, label }))} />
       <label className="form-field">Поиск по описанию
         <input className="form-input" value={query} onChange={event => setQuery(event.target.value)} />

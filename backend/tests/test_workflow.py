@@ -297,6 +297,13 @@ def test_report_reaches_moderators_once(app, author, helper, moderator, moderato
     assert author.post(f'/api/applications/{ref}/report', json={'reason': 'Сам на себя'}).status_code == 400
     with app.app_context():
         assert Notification.query.filter_by(user_id=moderator_user.id, notification_type='ad_report').count() == 1
+    assert helper.get(f'/api/applications/{ref}').json['reported'] is True
+    assert author.get(f'/api/applications/{ref}').json.get('reported') is None
+    reports = moderator.get(f'/api/applications/{ref}').json['reports']
+    assert len(reports) == 1 and reports[0]['reason'] == 'Мошенничество' and reports[0]['reporter'] is not None
+    listed = moderator.get('/api/admin/applications?status=reported').json
+    assert listed['total'] == 1 and listed['items'][0]['reports'][0]['reason'] == 'Мошенничество'
+    assert moderator.get('/api/admin/counts').json['reported'] == 1
 
 
 def test_numeric_id_still_resolves(app, author, moderator, client):

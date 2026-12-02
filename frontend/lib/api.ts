@@ -46,7 +46,13 @@ export interface Application {
   my_response?: { id: number; status: ResponseStatus; can_rate?: boolean } | null;
   author_contact?: { phone: string | null };
   rejection_reason?: string | null; is_false_call?: boolean; responses?: ResponseItem[];
+  /** The viewer already complained about this ad. */
+  reported?: boolean;
+  /** Moderators only: complaints, one per reporter, newest first. */
+  reports?: Complaint[];
 }
+
+export interface Complaint { reporter: Person | null; reason: string; created_at: string }
 
 export interface Notification {
   id: number; title: string; message: string; notification_type: string;
@@ -139,7 +145,7 @@ export const apiClient = {
   unlinkTelegram: () => http.delete<{ user: User }>('/telegram/link').then(r => r.data),
 
   // moderation
-  adminCounts: () => get<{ pending: number; unreviewed_urgent: number }>('/admin/counts'),
+  adminCounts: () => get<{ pending: number; unreviewed_urgent: number; reported: number }>('/admin/counts'),
   adminApplications: (status: string, q = '', kind = '') => get<Items<Application>>('/admin/applications', { status, q, kind, limit: 200 }),
   moderate: (ref: ApplicationRef, action: 'approve' | 'reject' | 'mark-false', body?: object) =>
     act(`/admin/applications/${ref}/${action}`, body),

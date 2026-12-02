@@ -6,7 +6,7 @@ import { Badge } from '@/components/ui/Badge';
 import { Button } from '@/components/ui/Button';
 import { StatusBadge } from '@/components/ui/StatusBadge';
 import { KindBadge, UrgentBadge } from '@/components/ad/AdBadges';
-import { apiClient, errorText, type Application } from '@/lib/api';
+import { apiClient, errorText, type Application, type Complaint } from '@/lib/api';
 import { formatDate, fullName } from '@/lib/categories';
 import { useStore } from '@/lib/store';
 import Link from 'next/link';
@@ -26,6 +26,23 @@ export function useRequireModerator(): boolean {
     else if (!user.isAdmin) router.push('/');
   }, [user, authLoading, router]);
   return !authLoading && !!user?.isAdmin;
+}
+
+/** Complaints users sent about an ad: who, when and why. */
+export function ComplaintList({ reports }: { reports?: Complaint[] }) {
+  if (!reports?.length) return null;
+  return <div className="space-y-2 rounded-xl border border-red-200 bg-red-50 p-3">
+    <p className="text-sm font-semibold text-red-900">Жалобы ({reports.length})</p>
+    <ul className="space-y-2">
+      {reports.map((item, index) => <li key={index} className="text-sm text-gray-800">
+        <p className="whitespace-pre-line break-words">«{item.reason}»</p>
+        <p className="text-xs text-gray-600">
+          {item.reporter ? <Link href={`/users/${item.reporter.id}`} className="text-primary hover:underline">{fullName(item.reporter)}</Link> : 'Пользователь удалён'}
+          {' · '}{formatDate(item.created_at)}
+        </p>
+      </li>)}
+    </ul>
+  </div>;
 }
 
 /** One ad with every moderator decision inline. Publication state and moderation state are shown apart. */
@@ -59,6 +76,7 @@ export function ModerationCard({ application, onChange }: { application: Applica
       {a.status !== 'pending' && a.reviewed === false && published && <Badge tone="danger">Не проверено</Badge>}
       {a.hidden && <Badge tone="neutral">Скрыто как неактуальное</Badge>}
       {a.is_false_call && <Badge tone="danger">Ложное</Badge>}
+      {!!a.reports?.length && <Badge tone="danger">Жалобы: {a.reports.length}</Badge>}
     </div>
     <p className="whitespace-pre-line break-words">{a.description}</p>
     <PhotoGallery photos={a.photos.map((src, i) => ({ src, alt: `Фото ${i + 1}` }))} />
@@ -69,6 +87,7 @@ export function ModerationCard({ application, onChange }: { application: Applica
       {' · '}<Link href={`?ad=${a.public_id}`} scroll={false} className="text-primary hover:underline">открыть</Link>
     </p>
     {a.rejection_reason && <p className="text-sm text-red-800">Причина: {a.rejection_reason}</p>}
+    <ComplaintList reports={a.reports} />
     {actions.includes('approve') && <Button size="sm" busy={busy} onClick={() => run('approve')}>{a.status === 'pending' ? 'Одобрить и опубликовать' : 'Проверено'}</Button>}
     {actions.includes('reject') && <div className="flex flex-col gap-2 sm:flex-row">
       <input className="form-input" aria-label="Причина отклонения" placeholder="Причина отклонения (увидит автор)" maxLength={1000}
