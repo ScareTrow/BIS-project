@@ -207,14 +207,11 @@ function OwnerPanel({ ad, run, busy }: { ad: Application; run: Run; busy: boolea
   return <Section title={need ? 'Ваша заявка' : 'Ваше предложение'}>
     <p className="text-sm"><span className="font-medium text-gray-900">{status.label}</span>
       {ad.status === 'pending' && <span className="text-gray-600"> — появится в ленте после проверки модератором.</span>}
-      {ad.urgent && ad.reviewed === false && ad.status !== 'pending' && <span className="text-gray-600"> — опубликована сразу, модератор проверит её в первую очередь.</span>}
     </p>
     {ad.status === 'rejected' && ad.rejection_reason && <p className="rounded-lg bg-red-50 p-3 text-sm text-red-900">Причина отклонения: {ad.rejection_reason}</p>}
     {ad.hidden && ad.status === 'open' && <div className="space-y-2 rounded-lg bg-amber-50 p-3 text-sm text-amber-900">
       <p>Срок публикации истёк: объявление скрыто из ленты и с карты. Отклики сохранены.</p>
-      <p>{ad.reviewed
-        ? <>Активировать его можно в <Link href="/profile" className="font-semibold underline">Профиль → Мои объявления → Неактивные</Link>.</>
-        : 'Активировать его можно будет после проверки модератором.'}</p>
+      <p>Активировать его можно в <Link href="/profile" className="font-semibold underline">Профиль → Мои объявления → Неактивные</Link>.</p>
     </div>}
 
     {need && actions.includes('set_helpers') && <HelpersStepper ad={ad} run={run} busy={busy} />}
@@ -335,9 +332,9 @@ function ModeratorPanel({ ad, run, busy }: { ad: Application; run: Run; busy: bo
   const ref = ad.public_id;
   const published = ad.status !== 'pending';
   return <Section title="Модерация">
-    <p className="text-sm text-gray-700">{published ? (ad.reviewed ? 'Опубликовано и проверено' : 'Опубликовано, ждёт проверки') : 'Ожидает публикации'}</p>
+    <p className="text-sm text-gray-700">{published ? 'Опубликовано' : 'Ожидает публикации'}</p>
     {actions.includes('approve') && <button type="button" disabled={busy} className="rounded-lg bg-primary px-3.5 py-2 text-sm font-semibold text-white"
-      onClick={() => run(() => apiClient.moderate(ref, 'approve'), published ? 'Отмечено как проверенное' : 'Опубликовано')}>{published ? 'Проверено' : 'Одобрить'}</button>}
+      onClick={() => run(() => apiClient.moderate(ref, 'approve'), 'Опубликовано')}>Одобрить</button>}
     {actions.includes('reject') && <div className="flex flex-col gap-2 sm:flex-row">
       <input className="form-input" placeholder="Причина отклонения (увидит автор)" maxLength={1000} value={reason} onChange={event => setReason(event.target.value)} />
       <button type="button" disabled={busy || reason.trim().length < 3} className="rounded-lg bg-red-600 px-3.5 py-2 text-sm font-semibold text-white disabled:opacity-50"

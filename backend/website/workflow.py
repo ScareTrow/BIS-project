@@ -91,11 +91,6 @@ def is_public(application):
     return application.status == S.OPEN and application.hidden_at is None
 
 
-def unreviewed(application):
-    """An urgent request that went public before a moderator saw it."""
-    return application.moderated_at is None and application.status in S.LIVE
-
-
 def category_name(application):
     return CATEGORY_NAMES[application.category.value]
 
@@ -137,8 +132,8 @@ def expires_at(application):
 
 
 def renewable(application):
-    """Only ads a moderator has seen can be extended or activated again by the author."""
-    return application.status == S.OPEN and application.moderated_at is not None
+    """Open ads passed moderation: regular ones were approved, urgent ones are published without a review step."""
+    return application.status == S.OPEN
 
 
 def extendable(application, moment=None):
@@ -318,8 +313,6 @@ def allowed_actions(application, user):
         actions.append('extend')
     if own and application.hidden_at is not None and renewable(application):
         actions.append('restore')
-    if is_moderator(user) and unreviewed(application) and application.status != S.PENDING:
-        actions.append('approve')
     if is_moderator(user) and application.status not in S.FINAL:
         actions.append('mark_false')
     if can_respond(application, user):
@@ -381,16 +374,12 @@ def transition(application, action, actor, *, reason=None):
 
 
 def approve(application, actor):
-    """Publish a premoderated ad, or mark an urgent request that is already public as reviewed."""
+    """Publish a premoderated ad. Urgent requests are public at once and have no «Проверено» step."""
     if not is_moderator(actor):
         raise Forbidden('Действие доступно только модератору')
-    if application.status == S.PENDING:
-        return transition(application, 'approve', actor)
-    if not unreviewed(application):
-        raise Conflict('Объявление уже проверено или закрыто')
-    application.moderator_id = actor.id
-    application.moderated_at = now()   # no second "published" notice
-    return application
+    if application.status != S.PENDING:
+        raise Conflict('Объявление уже опубликовано или закрыто')
+    return transition(application, 'approve', actor)
 
 
 def mark_false(application, actor, reason=None):
@@ -428,7 +417,7 @@ def confirm(application, actor):
     if application.status not in S.LIVE or application.hidden_at is not None:
         raise Conflict('Объявление уже закрыто или скрыто')
     if application.status == S.OPEN and not renewable(application):
-        raise Conflict('Продлить можно после проверки модератором')
+        raise Conflict('Объявление ещё не опубликовано')
     restart_clock(application)
     return application
 
@@ -439,7 +428,7 @@ def restore(application, actor):
     if application.hidden_at is None or application.status != S.OPEN:
         raise Conflict('Объявление не скрыто')
     if not renewable(application):
-        raise Conflict('Активировать можно после проверки модератором')
+        raise Conflict('Объявление уже закрыто')
     application.hidden_at = None
     restart_clock(application)
     return application
@@ -691,27 +680,19 @@ def send_reminder(application, stage):
     ref = application.id
     offer = is_offer(application)
     if application.status == S.OPEN:
-        moderated = renewable(application)
         if stage == 4:
             application.hidden_at = now()
-            text = f'{title(application)}: срок публикации истёк, объявление скрыто из ленты и с карты. Отклики сохранены.'
-            buttons = None
-            if moderated:
-                text += ' Активировать его можно в Профиль → Мои объявления → Неактивные.'
-                buttons = [[{'text': '♻️ Активировать', 'callback_data': f'keep:{ref}'}]]
-            notify(application.user_id, 'Срок публикации истёк', text, 'ad_hidden', application, buttons=buttons)
+            notify(application.user_id, 'Срок публикации истёк',
+                   f'{title(application)}: срок публикации истёк, объявление скрыто из ленты и с карты. '
+                   'Отклики сохранены. Активировать его можно в Профиль → Мои объявления → Неактивные.',
+                   'ad_hidden', application, buttons=[[{'text': '♻️ Активировать', 'callback_data': f'keep:{ref}'}]])
             return
-        text = f'{title(application)}: срок публикации истекает через 24 часа.'
-        if moderated:
-            text += ' Продлить можно в Профиль → Мои объявления.'
-            buttons = [[{'text': '⏳ Продлить', 'callback_data': f'keep:{ref}'},
-                        ({'text': '🚫 Снять', 'callback_data': f'cancel:{ref}'} if offer else
-                         {'text': '⏹ Завершить набор', 'callback_data': f'closerec:{ref}'})]]
-        else:
-            text += ' Продлить его можно будет после проверки модератором.'
-            buttons = None
-        notify(application.user_id, 'Срок публикации скоро истечёт', text,
-               'relevance_reminder', application, buttons=buttons)
+        buttons = [[{'text': '⏳ Продлить', 'callback_data': f'keep:{ref}'},
+                    ({'text': '🚫 Снять', 'callback_data': f'cancel:{ref}'} if offer else
+                     {'text': '⏹ Завершить набор', 'callback_data': f'closerec:{ref}'})]]
+        notify(application.user_id, 'Срок публикации скоро истечёт',
+               f'{title(application)}: срок публикации истекает через 24 часа. '
+               'Продлить можно в Профиль → Мои объявления.', 'relevance_reminder', application, buttons=buttons)
     elif offer:
         notify(application.user_id, 'Передали помощь?',
                f'{title(application)} забронировано. Если договорились — закройте объявление, '

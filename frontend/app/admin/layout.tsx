@@ -23,7 +23,7 @@ export default function AdminLayout({ children }: { children: ReactNode }) {
   useEffect(() => {
     if (!user?.isAdmin) return;
     let active = true;
-    const load = () => apiClient.adminCounts().then(data => { if (active) { setQueue(data.pending + data.unreviewed_urgent); setReported(data.reported || 0); } }).catch(() => {});
+    const load = () => apiClient.adminCounts().then(data => { if (active) { setQueue(data.pending); setReported(data.reported || 0); } }).catch(() => {});
     void load();
     window.addEventListener(ADMIN_COUNTS_EVENT, load);
     return () => { active = false; window.removeEventListener(ADMIN_COUNTS_EVENT, load); };

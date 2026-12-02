@@ -191,13 +191,11 @@ def test_urgent_request_is_public_at_once_and_queued_first(app, author, moderato
     assert helper.post(f'/api/applications/{ref}/respond').status_code == 200
     queue = moderator.get('/api/admin/applications').json['items']
     assert [i['public_id'] for i in queue] == [ref, normal]
-    assert queue[0]['status'] == 'open' and queue[0]['reviewed'] is False
-    approved = moderator.post(f'/api/admin/applications/{ref}/approve').json['application']
-    assert approved['reviewed'] is True and approved['status'] == 'open'
-    assert [i['public_id'] for i in moderator.get('/api/admin/applications').json['items']] == [normal]
-    with app.app_context():
-        kinds = [n.notification_type for n in Notification.query.filter_by(related_application_id=approved['id'])]
-        assert 'application_approved' not in kinds   # no second "published" notice
+    assert queue[0]['status'] == 'open' and 'reviewed' not in queue[0]
+    # No «Проверено» step for urgent requests: only reject / mark false.
+    assert 'approve' not in queue[0]['actions'] and 'mark_false' in queue[0]['actions']
+    assert moderator.post(f'/api/admin/applications/{ref}/approve').status_code == 409
+    assert moderator.get('/api/admin/counts').json['pending'] == 1
 
 
 def test_rejecting_a_public_urgent_request_tells_helpers(app, author, moderator, client, helper, helper_user):

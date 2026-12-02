@@ -130,7 +130,7 @@ function Wizard({ preset, onClose }: { preset: AdKind | null; onClose: () => voi
       refresh();
       if (pathname !== '/') router.push('/');
       toast?.show(created.status === 'open'
-        ? { title: 'Заявка опубликована', message: 'Она уже в ленте и на карте. Модератор проверит её в первую очередь.' }
+        ? { title: 'Заявка опубликована', message: 'Она уже в ленте и на карте, людям рядом отправлено оповещение.' }
         : { title: 'Отправлено на модерацию', message: 'Объявление появится в ленте после проверки. Мы пришлём уведомление.' });
     } catch (error) {
       const offline = typeof navigator !== 'undefined' && !navigator.onLine;
@@ -397,7 +397,7 @@ function ExtrasStep({ draft, update }: { draft: Draft; update: (patch: Partial<D
         </button>
       </div>
       <p className="text-sm text-gray-600">{draft.urgent
-        ? 'Срочная заявка сразу появится в ленте и на карте, людям рядом придёт уведомление. Модератор проверит её в первую очередь.'
+        ? 'Срочная заявка сразу появится в ленте и на карте, людям рядом придёт уведомление.'
         : 'Заявка появится в ленте после проверки модератором.'}</p>
     </fieldset>
   </div>;

@@ -40,10 +40,10 @@ export interface Application {
   helpers_needed: number; accepted_count: number;
   date: string; photos: string[]; creator: Person; is_own: boolean;
   // author and moderators only
-  response_count?: number; new_responses?: number; reviewed?: boolean; created_at?: string;
+  response_count?: number; new_responses?: number; created_at?: string;
   /** Open and published: when it leaves the feed unless extended. */
   expires_at?: string | null;
-  /** Passed moderation, so the author may extend or activate it again. */
+  /** Open (passed moderation, or urgent), so the author may extend or activate it again. */
   renewable?: boolean;
   // detail only
   closed_at?: string | null; actions?: RequestAction[];
@@ -149,7 +149,7 @@ export const apiClient = {
   unlinkTelegram: () => http.delete<{ user: User }>('/telegram/link').then(r => r.data),
 
   // moderation
-  adminCounts: () => get<{ pending: number; unreviewed_urgent: number; reported: number }>('/admin/counts'),
+  adminCounts: () => get<{ pending: number; reported: number }>('/admin/counts'),
   adminApplications: (status: string, q = '', kind = '') => get<Items<Application>>('/admin/applications', { status, q, kind, limit: 200 }),
   moderate: (ref: ApplicationRef, action: 'approve' | 'reject' | 'mark-false', body?: object) =>
     act(`/admin/applications/${ref}/${action}`, body),

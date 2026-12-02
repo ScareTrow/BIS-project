@@ -88,8 +88,8 @@ async def process_location(message: Message, state: FSMContext):
         return
     from backend.telegram_bot.handlers.rating import keyboard
     await state.set_state(ApplicationStates.waiting_urgency)
-    await message.answer('Насколько срочно? Срочная заявка сразу появится в ленте и будет проверена модератором '
-                         'в первую очередь.', reply_markup=keyboard(URGENCY_KEYBOARD))
+    await message.answer('Насколько срочно? Срочная заявка сразу появится в ленте и на карте, '
+                         'людям рядом придёт уведомление.', reply_markup=keyboard(URGENCY_KEYBOARD))
 
 
 async def select_urgency(callback: CallbackQuery, state: FSMContext):
@@ -143,7 +143,7 @@ async def finish(bot, reply, user, state):
             return
     await state.clear()
     from backend.telegram_bot.handlers.rating import keyboard
-    await reply('Срочная заявка опубликована в ленте и на карте, модератор проверит её в первую очередь. '
+    await reply('Срочная заявка опубликована в ленте и на карте. '
                 'Пользователям рядом отправлено оповещение.' if urgent else
                 'Объявление отправлено на модерацию. Мы сообщим, когда оно будет опубликовано.',
                 reply_markup=keyboard([buttons]) if buttons else None)

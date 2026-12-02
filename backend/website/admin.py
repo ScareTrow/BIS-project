@@ -36,9 +36,9 @@ def administrator_required(view):
     return wrapper
 
 
-def unreviewed_public():
-    """Urgent requests that went public before review."""
-    return (Application.moderated_at.is_(None)) & (Application.status.in_(S.LIVE))
+def urgent_open():
+    """Urgent requests still collecting helpers: listed in the queue so moderators can reject them or mark them false."""
+    return (Application.status == S.OPEN) & or_(Application.priority == Priority.HIGH, Application.is_sos.is_(True)) & (Application.kind == Kind.NEED)
 
 
 def reported():
@@ -51,7 +51,6 @@ def reported():
 @moderator_required
 def counts():
     return jsonify(pending=Application.query.filter_by(status=S.PENDING).count(),
-                   unreviewed_urgent=Application.query.filter(unreviewed_public()).count(),
                    reported=Application.query.filter(reported(), Application.status.notin_(S.FINAL)).count())
 
 
@@ -62,7 +61,7 @@ def applications():
     limit, offset = page_args(100, 200)
     query = Application.query
     if status == 'queue':
-        query = query.filter(or_(Application.status == S.PENDING, unreviewed_public()))
+        query = query.filter(or_(Application.status == S.PENDING, urgent_open()))
     elif status == 'hidden':
         query = query.filter(Application.hidden_at.isnot(None), Application.status == S.OPEN)
     elif status == 'reported':
@@ -78,7 +77,7 @@ def applications():
     if text:
         query = query.filter(Application.description.ilike(f'%{text[:100]}%'))
     if status == 'queue':
-        # Urgent first, then everything else; the oldest unreviewed first inside each level.
+        # Urgent first, then ads waiting for publication; the oldest first inside each level.
         urgent = case((Application.priority == Priority.HIGH, 0), else_=1)
         query = query.order_by(urgent, Application.date.asc())
     else:
@@ -92,7 +91,7 @@ def applications():
 def decide(reference, action):
     application = workflow.locked_request(find_application(reference).id)
     data = form_or_json() if request.data or request.form else {}
-    if action in ('approve', 'confirm-sos'):
+    if action == 'approve':
         workflow.approve(application, current_user)
     elif action == 'reject':
         workflow.transition(application, 'reject', current_user, reason=data.get('reason'))

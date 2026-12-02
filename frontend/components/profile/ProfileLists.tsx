@@ -160,7 +160,7 @@ export function MyAds({ items }: { items: Application[] | null }) {
       const status = adStatus(app);
       const left = hoursLeft(app);
       const note = expired(app)
-        ? (app.renewable ? 'отклики сохранены' : 'активировать можно после проверки модератором')
+        ? 'отклики сохранены'
         : left !== null && `срок публикации истекает через ${left} ч`;
       return <li key={app.id}>
         <ApplicationRow application={app} note={note}

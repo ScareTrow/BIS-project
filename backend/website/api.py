@@ -130,7 +130,6 @@ def serialize(application, user=None, *, detail=False):
     if own or moderator:
         data['response_count'] = sum(r.status in (R.PENDING, R.ACCEPTED, R.COMPLETED) for r in application.responses)
         data['new_responses'] = sum(r.status == R.PENDING for r in application.responses)
-        data['reviewed'] = application.moderated_at is not None
         ends = workflow.expires_at(application)
         data['expires_at'] = ends.isoformat() if ends else None
         data['renewable'] = workflow.renewable(application)

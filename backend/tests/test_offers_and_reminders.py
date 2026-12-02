@@ -116,10 +116,6 @@ def test_open_request_expires_and_is_activated_from_profile(app, owner, moderato
     age(app, ref, 49)
     assert sweep(app) == 1 and sweep(app) == 0
     assert reminders(app, test_user.id) == ['Срок публикации скоро истечёт']
-    # Not reviewed yet: the author cannot extend it.
-    assert 'extend' not in owner.get(f'/api/applications/{ref}').json['actions']
-    assert owner.post(f'/api/applications/{ref}/extend').status_code == 409
-    moderator.post(f'/api/admin/applications/{ref}/approve')
     mine = owner.get('/api/profile/applications').json['items'][0]
     assert mine['renewable'] is True and mine['expires_at']
     detail = owner.get(f'/api/applications/{ref}').json
@@ -135,16 +131,6 @@ def test_open_request_expires_and_is_activated_from_profile(app, owner, moderato
     assert detail['hidden'] is True and detail['actions'][:1] != ['respond'] and 'restore' in detail['actions']
     assert owner.post(f'/api/applications/{ref}/restore').json['application']['hidden'] is False
     assert client.get('/api/applications').json['total'] == 1
-
-
-def test_unreviewed_expired_request_waits_for_moderator(app, owner, moderator):
-    ref = create_request(owner, urgent=True).json['public_id']
-    age(app, ref, 73)
-    sweep(app)
-    assert 'restore' not in owner.get(f'/api/applications/{ref}').json['actions']
-    assert owner.post(f'/api/applications/{ref}/restore').status_code == 409
-    moderator.post(f'/api/admin/applications/{ref}/approve')
-    assert 'restore' in owner.get(f'/api/applications/{ref}').json['actions']
 
 
 def test_work_reminders_never_close_automatically(app, owner, taker, moderator, test_user):

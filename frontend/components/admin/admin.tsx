@@ -73,8 +73,7 @@ export function ModerationCard({ application, onChange }: { application: Applica
       {a.status === 'pending'
         ? <Badge tone="warning">Ожидает публикации</Badge>
         : published && !a.hidden ? <Badge tone="info">Опубликовано</Badge> : <StatusBadge status={a.status} />}
-      {a.status !== 'pending' && a.reviewed === false && published && <Badge tone="danger">Не проверено</Badge>}
-      {a.hidden && <Badge tone="neutral">Скрыто как неактуальное</Badge>}
+      {a.hidden && <Badge tone="neutral">Срок публикации истёк</Badge>}
       {a.is_false_call && <Badge tone="danger">Ложное</Badge>}
       {!!a.reports?.length && <Badge tone="danger">Жалобы: {a.reports.length}</Badge>}
     </div>
@@ -89,7 +88,7 @@ export function ModerationCard({ application, onChange }: { application: Applica
     </p>
     {a.rejection_reason && <p className="text-sm text-red-800">Причина: {a.rejection_reason}</p>}
     <ComplaintList reports={a.reports} />
-    {actions.includes('approve') && <Button size="sm" busy={busy} onClick={() => run('approve')}>{a.status === 'pending' ? 'Одобрить и опубликовать' : 'Проверено'}</Button>}
+    {actions.includes('approve') && <Button size="sm" busy={busy} onClick={() => run('approve')}>Одобрить и опубликовать</Button>}
     {actions.includes('reject') && <div className="flex flex-col gap-2 sm:flex-row">
       <input className="form-input min-w-0 sm:flex-1" aria-label="Причина отклонения" placeholder="Причина отклонения (увидит автор)" maxLength={1000}
         value={reason} onChange={event => setReason(event.target.value)} />
