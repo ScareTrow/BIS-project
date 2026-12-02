@@ -31,7 +31,9 @@ export interface ResponseItem {
 /** One ad: «Нужна помощь» (kind need) or «Предлагаю помощь» (kind offer). */
 export interface Application {
   id: number; public_id: string; kind: AdKind; category: ApplicationCategory; category_name: string;
-  description: string; latitude: number; longitude: number; address?: string | null; city?: string | null;
+  description: string;
+  /** null for guests on delivery ads: the place is shown after login. */
+  latitude: number; longitude: number; address?: string | null; city?: string | null;
   /** Delivery only: where to deliver (B); latitude/longitude above are where from (A). */
   destination?: { latitude: number; longitude: number; address?: string | null } | null;
   status: RequestStatus; priority: Priority; urgent: boolean; is_sos?: boolean; hidden: boolean;

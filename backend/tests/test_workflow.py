@@ -236,7 +236,7 @@ def test_delivery_needs_points_a_and_b(author, moderator, client):
     own = author.get(f'/api/applications/{ref}').json
     assert own['destination'] == dict(latitude=43.2551, longitude=76.9126, address='Вокзал Алматы-2, Алматы')
     guest = client.get(f'/api/applications/{ref}').json
-    assert guest['destination'] == dict(latitude=43.26, longitude=76.91, address=None)
+    assert guest['destination'] is None and guest['latitude'] is None and guest['longitude'] is None
     # Other categories ignore a second point.
     food = new_open_request(author, moderator, dest_latitude='43.2551', dest_longitude='76.9126')
     assert author.get(f'/api/applications/{food}').json['destination'] is None

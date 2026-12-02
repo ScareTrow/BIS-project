@@ -103,16 +103,16 @@ def serialize(application, user=None, *, detail=False):
     accepted_count = sum(r.status in (R.ACCEPTED, R.COMPLETED) for r in application.responses)
     latitude, longitude = application.latitude, application.longitude
     if user is None:
-        # Guests see an approximate point (about 1 km) and only the city.
-        latitude, longitude = round(latitude, 2), round(longitude, 2)
+        # Guests see an approximate point (about 1 km) and only the city; delivery ads show no place at all.
+        if application.category == ApplicationCategory.DELIVERY:
+            latitude = longitude = None
+        else:
+            latitude, longitude = round(latitude, 2), round(longitude, 2)
     destination = None
-    if application.dest_latitude is not None and application.dest_longitude is not None:
-        dest_latitude, dest_longitude = application.dest_latitude, application.dest_longitude
-        if user is None:
-            dest_latitude, dest_longitude = round(dest_latitude, 2), round(dest_longitude, 2)
+    if user is not None and application.dest_latitude is not None and application.dest_longitude is not None:
         destination = dict(
-            latitude=dest_latitude, longitude=dest_longitude,
-            address=(application.dest_address if insider else short_address(application.dest_address)) if user else None)
+            latitude=application.dest_latitude, longitude=application.dest_longitude,
+            address=application.dest_address if insider else short_address(application.dest_address))
     data = dict(
         id=application.id, public_id=str(application.public_id), kind=application.kind,
         category=application.category.value, category_name=CATEGORY_NAMES[application.category.value],

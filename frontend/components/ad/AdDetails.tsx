@@ -54,7 +54,7 @@ export function AdBody({ ad, run, busy, message }: { ad: Application; run: Run; 
         <MapPin aria-hidden="true" className="mt-0.5 h-4 w-4 shrink-0 text-gray-500" />
         <dd>
           {ad.address || ad.city || 'Место указано на карте'}
-          {!signedIn && <span className="block text-xs text-gray-500">Точное место видно после входа</span>}
+          {!signedIn && <span className="block text-xs text-gray-500">{ad.category === 'delivery' ? 'Откуда и куда доставить, видно после входа' : 'Точное место видно после входа'}</span>}
           {distance != null && <span className="text-gray-500"> · {formatDistance(distance)} от вас</span>}
         </dd>
       </div>}

@@ -184,6 +184,8 @@ export default function FeedMap({ items, view, onOpen, onView, me, locate, onTil
   centerReader?: React.MutableRefObject<(() => [number, number]) | null>;
   overlay?: ReactNode;
 }) {
+  // Guests get delivery ads without a place: those stay in the list only.
+  const placed = useMemo(() => items.filter(ad => ad.latitude != null && ad.longitude != null), [items]);
   return <LeafletMap center={view.center} zoom={view.zoom} style={{ height: '100%', width: '100%' }} className="map-container" zoomControl={false}>
     <TileLayer {...mapTiles} />
     <TileWatch onFail={onTileFail} />
@@ -191,8 +193,8 @@ export default function FeedMap({ items, view, onOpen, onView, me, locate, onTil
     <ViewKeeper onChange={onView} />
     <Locator point={locate.point} request={locate.request} />
     {centerReader && <CenterReader reader={centerReader} />}
-    {!picking && <Routes items={items} onOpen={onOpen} />}
-    {!picking && <Pins items={items} onOpen={onOpen} />}
+    {!picking && <Routes items={placed} onOpen={onOpen} />}
+    {!picking && <Pins items={placed} onOpen={onOpen} />}
     {me && <CurrentLocationMarker point={me} />}
     <Controls onLocate={locate.run}>{overlay}</Controls>
   </LeafletMap>;
