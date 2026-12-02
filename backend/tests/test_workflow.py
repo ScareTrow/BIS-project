@@ -270,7 +270,10 @@ def test_blocked_user_cannot_create_or_respond(app, author, helper, moderator, h
     with app.app_context():
         db.session.get(User, helper_user.id).is_blocked = True
         db.session.commit()
+    detail = helper.get(f'/api/applications/{ref}').json
+    assert 'respond' not in detail['actions'] and 'report' not in detail['actions']
     assert helper.post(f'/api/applications/{ref}/respond').status_code == 403
+    assert helper.post(f'/api/applications/{ref}/report', json={'reason': 'Мошенничество'}).status_code == 403
     assert create_request(helper).status_code == 403
 
 

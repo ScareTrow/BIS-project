@@ -99,7 +99,52 @@ def test_only_administrator_blocks_users(app, test_user, moderator_user, admin_u
     assert admin.post(f'/api/admin/users/{admin_user.id}/block', json={'reason': 'сам'}).status_code == 403
     assert admin.post(f'/api/admin/users/{test_user.id}/unblock').json['is_blocked'] is False
     assert admin.post(f'/api/admin/users/{test_user.id}/moderator', json={'enabled': True}).json['isAdmin']
-    assert admin.post(f'/api/admin/users/{test_user.id}/delete').status_code == 404
+
+
+def test_blocked_account_sees_its_block_and_expired_block_is_ignored(app, test_user, admin_user):
+    from datetime import timedelta
+    from backend.website import workflow
+    admin = login(app, admin_user)
+    user = login(app, test_user)
+    assert user.get('/api/profile').json['user']['blocked'] is None
+    admin.post(f'/api/admin/users/{test_user.id}/block', json={'reason': 'Спам', 'days': 3})
+    blocked = user.get('/api/profile').json['user']['blocked']
+    assert blocked['reason'] == 'Спам' and blocked['until']
+    with app.app_context():
+        db.session.get(User, test_user.id).blocked_until = workflow.now() - timedelta(minutes=1)
+        db.session.commit()
+    assert user.get('/api/profile').json['user']['blocked'] is None
+    row = next(u for u in admin.get('/api/admin/users').json['items'] if u['id'] == test_user.id)
+    assert row['is_blocked'] is False
+
+
+def test_administrator_deletes_user_with_everything_related(app, test_user, helper_user, moderator_user, admin_user):
+    from backend.tests.conftest import create_request
+    from backend.website.models import Application, ApplicationResponse, Notification as N, Rating
+    author, helper = login(app, test_user), login(app, helper_user)
+    moderator, admin = login(app, moderator_user), login(app, admin_user)
+    ref = create_request(author).json['public_id']
+    moderator.post(f'/api/admin/applications/{ref}/approve')
+    other = create_request(helper).json['public_id']
+    moderator.post(f'/api/admin/applications/{other}/approve')
+    helper.post(f'/api/applications/{ref}/respond')
+    author.post(f'/api/applications/{other}/respond')
+    author.post(f'/api/applications/{other}/report', json={'reason': 'Мошенничество'})
+
+    assert moderator.post(f'/api/admin/users/{test_user.id}/delete', json={'confirm': test_user.email}).status_code == 403
+    assert admin.post(f'/api/admin/users/{admin_user.id}/delete', json={'confirm': admin_user.email}).status_code == 403
+    assert admin.post(f'/api/admin/users/{test_user.id}/delete', json={'confirm': 'wrong'}).status_code == 400
+    done = admin.post(f'/api/admin/users/{test_user.id}/delete', json={'confirm': test_user.email.upper()})
+    assert done.status_code == 200 and done.json['removed']['applications'] == 1
+    with app.app_context():
+        assert db.session.get(User, test_user.id) is None
+        assert Application.query.filter_by(user_id=test_user.id).count() == 0
+        assert ApplicationResponse.query.filter_by(responder_id=test_user.id).count() == 0
+        assert N.query.filter((N.user_id == test_user.id) | (N.related_user_id == test_user.id)).count() == 0
+        assert Rating.query.count() == 0
+        assert Application.query.count() == 1   # the helper's own ad stays
+    assert helper.get(f'/api/applications/{other}').status_code == 200
+    assert author.get('/api/profile').status_code == 401
 
 
 def test_notifications_read(app, test_user, helper_user, moderator_user):

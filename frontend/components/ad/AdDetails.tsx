@@ -1,5 +1,6 @@
 'use client';
 
+import { BlockedNotice } from '@/components/layout/BlockedBanner';
 import { ComplaintList } from '@/components/admin/admin';
 import { PhotoDialog } from '@/components/common/PhotoGallery';
 import { AvatarImage } from '@/components/layout/Header';
@@ -98,6 +99,7 @@ export function AdFooter({ ad, run, busy }: { ad: Application; run: Run; busy: b
     if (ad.status !== 'open' || ad.hidden) return null;
     return <Link href={loginHref(`/?ad=${ad.public_id}`)} className={`${main} block text-center`}>{label}</Link>;
   }
+  if (user.blocked && ad.status === 'open' && !ad.hidden && !ad.my_response) return <BlockedNotice compact />;
   const action = need ? 'respond' : 'reserve';
   if (!ad.actions?.includes(action)) return null;
   if (!need && confirming) return <div className="space-y-2">

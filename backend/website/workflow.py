@@ -184,15 +184,43 @@ def parse_point(latitude, longitude):
         raise BadRequest('Выберите точку на карте') from None
 
 
-def active_user(user_id):
-    """Lock the account row; serializes concurrent request creation per user."""
-    user = User.query.filter_by(id=user_id).with_for_update().one()
+BLOCKED_MAY = ('complete', 'cancel')
+
+
+def block_state(user):
+    """The account's current block as {'until', 'reason'}, or None. An expired block no longer counts."""
+    if not getattr(user, "is_blocked", False):
+        return None
     until = user.blocked_until
     if until and until.tzinfo is None:
         until = until.replace(tzinfo=timezone.utc)
-    if user.is_blocked and (until is None or until > now()):
-        raise Forbidden('Ваш аккаунт заблокирован')
+    if until is not None and until <= now():
+        return None
+    return {'until': until.isoformat() if until else None, 'reason': user.blocked_reason}
+
+
+def block_message(state):
+    text = 'Ваш аккаунт заблокирован'
+    if state['until']:
+        text += ' до ' + datetime.fromisoformat(state['until']).strftime('%d.%m.%Y')
+    else:
+        text += ' бессрочно'
+    if state['reason']:
+        text += '. Причина: ' + state['reason']
+    return text
+
+
+def ensure_active(user):
+    """Blocked accounts may only close what they already have (cancel, complete, withdraw)."""
+    state = block_state(user)
+    if state:
+        raise Forbidden(block_message(state))
     return user
+
+
+def active_user(user_id):
+    """Lock the account row; serializes concurrent request creation per user."""
+    return ensure_active(User.query.filter_by(id=user_id).with_for_update().one())
 
 
 # ---------------------------------------------------------------- creation
@@ -319,6 +347,8 @@ def allowed_actions(application, user):
         actions.append('reserve' if is_offer(application) else 'respond')
     if not own and application.status not in S.FINAL:
         actions.append('report')
+    if block_state(user):
+        actions = [a for a in actions if a in BLOCKED_MAY]
     return actions
 
 
@@ -346,6 +376,8 @@ def transition(application, action, actor, *, reason=None):
         raise Forbidden('Действие доступно только автору объявления')
     if role == MODERATOR and not is_moderator(actor):
         raise Forbidden('Действие доступно только модератору')
+    if role == AUTHOR and action not in ('complete', 'cancel'):
+        ensure_active(actor)
     if application.status not in sources:
         raise Conflict('Объявление уже в другом состоянии. Обновите страницу.')
     if role == AUTHOR and not _author_may(application, action):
@@ -397,6 +429,7 @@ def require_author(application, actor):
 def set_helpers(application, actor, number):
     """Change how many helpers a request needs while recruiting; never below those already accepted."""
     require_author(application, actor)
+    ensure_active(actor)
     if is_offer(application):
         raise Conflict('У предложения всегда один получатель')
     if application.status != S.OPEN:
@@ -414,6 +447,7 @@ def set_helpers(application, actor, number):
 def confirm(application, actor):
     """«Ещё актуально» / «Ещё в работе»: restarts the reminder countdown."""
     require_author(application, actor)
+    ensure_active(actor)
     if application.status not in S.LIVE or application.hidden_at is not None:
         raise Conflict('Объявление уже закрыто или скрыто')
     if application.status == S.OPEN and not renewable(application):
@@ -425,6 +459,7 @@ def confirm(application, actor):
 def restore(application, actor):
     """Publish again an ad that was hidden as stale; responses and accepted helpers stay."""
     require_author(application, actor)
+    ensure_active(actor)
     if application.hidden_at is None or application.status != S.OPEN:
         raise Conflict('Объявление не скрыто')
     if not renewable(application):
@@ -553,6 +588,8 @@ def decide(application, response, action, actor):
             raise Conflict('Набор закрыт. Возобновите набор, чтобы принять помощника.')
         if len(accepted(application)) >= application.helpers_needed:
             raise Conflict('Все места уже заняты')
+    if action == 'accept':
+        ensure_active(actor)
     was_accepted = response.status == R.ACCEPTED
     response.status = target
     name = category_name(application)
@@ -618,6 +655,7 @@ def rate(application, response, actor, score, comment=None):
     rater_id, rated_id = rating_pair(application, response)
     if actor.id != rater_id:
         raise Forbidden('Оценку оставляет получатель помощи')
+    ensure_active(actor)
     if application.status != S.COMPLETED or response.status != R.COMPLETED:
         raise Conflict('Оценить можно только после завершения')
     rated = User.query.filter_by(id=rated_id).with_for_update().one()

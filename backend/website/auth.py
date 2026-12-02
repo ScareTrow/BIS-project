@@ -14,6 +14,7 @@ EMAIL = re.compile(r'^[^@\s]+@[^@\s]+\.[^@\s]+$')
 
 
 def session_user(user):
+    from .workflow import block_state
     return {
         'id': user.id, 'email': user.email, 'first_name': user.first_name, 'last_name': user.last_name,
         'phone': user.phone, 'city': user.city, 'avatar': user.avatar,
@@ -21,6 +22,7 @@ def session_user(user):
         'telegram_linked': bool(user.telegram_id), 'telegram_username': user.telegram_username,
         'has_location': user.latitude is not None,
         'average_rating': user.average_rating, 'rating_count': user.rating_count,
+        'blocked': block_state(user),
     }
 
 

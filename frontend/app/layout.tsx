@@ -1,6 +1,7 @@
 import AdDialog from "@/components/ad/AdDialog";
 import CreateWizard from "@/components/create/CreateWizard";
 import AuthProvider from "@/components/layout/AuthProvider";
+import BlockedBanner from "@/components/layout/BlockedBanner";
 import BottomNav from "@/components/layout/BottomNav";
 import Footer from "@/components/layout/Footer";
 import GeoTracker from "@/components/layout/GeoTracker";
@@ -35,6 +36,7 @@ export default function RootLayout({
             <NearbyTracker />
             <NotificationsPoller />
             <Header />
+            <BlockedBanner />
             <main className="min-h-[calc(100dvh-3.5rem)] pb-[calc(5rem+env(safe-area-inset-bottom))] md:pb-0">
               {children}
             </main>

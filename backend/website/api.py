@@ -137,10 +137,11 @@ def serialize(application, user=None, *, detail=False):
     if not detail:
         return data
     mine = next((r for r in application.responses if user is not None and r.responder_id == user.id), None)
+    blocked = workflow.block_state(user) is not None
     data.update(
         closed_at=application.closed_at.isoformat() if application.closed_at else None,
         my_response=dict(id=mine.id, status=mine.status,
-                         can_rate=bool(workflow.unrated_responses(application, user.id)) and mine.status == R.COMPLETED
+                         can_rate=not blocked and bool(workflow.unrated_responses(application, user.id)) and mine.status == R.COMPLETED
                          and workflow.is_offer(application)) if mine else None,
         actions=workflow.allowed_actions(application, user),
     )
@@ -159,7 +160,7 @@ def serialize(application, user=None, *, detail=False):
             id=r.id, status=r.status, created_at=r.created_at.isoformat(),
             responder=person(r.responder, with_phone=r.status in (R.ACCEPTED, R.COMPLETED)),
             rated=workflow.rating_pair(application, r) in rated,
-            can_rate=own and r in workflow.unrated_responses(application, user.id),
+            can_rate=own and not blocked and r in workflow.unrated_responses(application, user.id),
         ) for r in application.responses]
     return data
 

@@ -21,6 +21,7 @@ export interface User {
   isAdmin: boolean; is_super_admin?: boolean; is_authenticated?: boolean;
   telegram_linked?: boolean; telegram_username?: string | null; has_location?: boolean;
   average_rating?: number | null; rating_count?: number;
+  blocked?: { until: string | null; reason: string | null } | null;
 }
 
 export interface ResponseItem {
@@ -157,6 +158,7 @@ export const apiClient = {
   blockUser: (id: number, reason: string, days: number) => post<AdminUser>(`/admin/users/${id}/block`, { reason, days }),
   unblockUser: (id: number) => post<AdminUser>(`/admin/users/${id}/unblock`),
   setModerator: (id: number, enabled: boolean) => post<AdminUser>(`/admin/users/${id}/moderator`, { enabled }),
+  deleteUser: (id: number, confirm: string) => post<{ success: boolean; id: number; removed: Record<string, number> }>(`/admin/users/${id}/delete`, { confirm }),
 };
 
 export function errorText(error: unknown, fallback = 'Не удалось выполнить действие. Попробуйте ещё раз.') {

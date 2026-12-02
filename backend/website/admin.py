@@ -10,7 +10,8 @@ from werkzeug.exceptions import BadRequest, Conflict, Forbidden, NotFound
 from . import db, workflow
 from .api import find_application, form_or_json, ok, page_args, serialize
 from .auth import session_user
-from .models import Application, Kind, Notification, Priority, RequestStatus as S, User
+from .models import (Application, ApplicationMedia, ApplicationResponse, Kind, Notification, Priority, Rating,
+                     RequestStatus as S, Resource, TelegramLinkToken, User)
 from .notifications import create_notification
 
 admin = Blueprint('admin', __name__)
@@ -103,7 +104,7 @@ def decide(reference, action):
 
 
 def user_row(user):
-    return dict(session_user(user), email=user.email, is_blocked=user.is_blocked,
+    return dict(session_user(user), email=user.email, is_blocked=workflow.block_state(user) is not None,
                 blocked_until=user.blocked_until.isoformat() if user.blocked_until else None,
                 blocked_reason=user.blocked_reason,
                 created_at=user.created_at.isoformat() if user.created_at else None,
@@ -164,3 +165,52 @@ def set_moderator(user_id):
     user.isAdmin = bool(form_or_json().get('enabled', True))
     db.session.commit()
     return jsonify(user_row(user))
+
+
+@admin.post('/api/admin/users/<int:user_id>/delete')
+@administrator_required
+def delete_user(user_id):
+    """Remove an account with everything tied to it: ads, responses, complaints, ratings, notifications, files."""
+    user = target_user(user_id)
+    if str(form_or_json().get('confirm', '')).strip().lower() != user.email.lower():
+        raise BadRequest('Для подтверждения введите email пользователя')
+    summary = remove_account(user)
+    db.session.commit()
+    return jsonify(success=True, id=user_id, removed=summary)
+
+
+def remove_account(user):
+    uid = user.id
+    app_ids = [row.id for row in db.session.query(Application.id).filter(Application.user_id == uid)]
+    in_apps = Application.id.in_(app_ids)
+    files = [user.avatar] if user.avatar else []
+    files += [m.file_path for m in ApplicationMedia.query.filter(ApplicationMedia.application_id.in_(app_ids))]
+    for resource in Resource.query.filter_by(owner_id=uid):
+        files += [p for p in (resource.photos or []) if isinstance(p, str)]
+    # People whose rating changes once the removed account's reviews (or reviews on its ads) disappear.
+    touched = {r.rated_id for r in Rating.query.filter(or_(Rating.rater_id == uid, Rating.application_id.in_(app_ids)))}
+    touched.discard(uid)
+
+    gone = lambda query: query.delete(synchronize_session=False)
+    summary = dict(
+        applications=len(app_ids),
+        notifications=gone(Notification.query.filter(or_(
+            Notification.user_id == uid, Notification.related_user_id == uid,
+            Notification.related_application_id.in_(app_ids)))),
+        ratings=gone(Rating.query.filter(or_(Rating.rater_id == uid, Rating.rated_id == uid,
+                                             Rating.application_id.in_(app_ids)))),
+        responses=gone(ApplicationResponse.query.filter(or_(ApplicationResponse.responder_id == uid,
+                                                            ApplicationResponse.application_id.in_(app_ids)))),
+        files=len(files),
+    )
+    gone(ApplicationMedia.query.filter(ApplicationMedia.application_id.in_(app_ids)))
+    Application.query.filter(Application.moderator_id == uid).update({Application.moderator_id: None},
+                                                                     synchronize_session=False)
+    gone(Application.query.filter(in_apps))
+    gone(Resource.query.filter_by(owner_id=uid))
+    gone(TelegramLinkToken.query.filter_by(user_id=uid))
+    gone(User.query.filter_by(id=uid))
+    for other in User.query.filter(User.id.in_(touched)):
+        workflow.refresh_rating(other)
+    db.session.info.setdefault('retired_uploads', []).extend(files)
+    return summary

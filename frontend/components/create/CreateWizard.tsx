@@ -1,5 +1,7 @@
 'use client';
 
+import { BlockedNotice } from '@/components/layout/BlockedBanner';
+import { Modal } from '@/components/ui/Modal';
 import { Sheet } from '@/components/ui/Sheet';
 import { useToast } from '@/components/ui/Toast';
 import { apiClient, errorText, type AdKind, type ApplicationCategory, type LocationPoint } from '@/lib/api';
@@ -32,6 +34,7 @@ export default function CreateWizard() {
   const { open, preset, close } = useCreate();
   const user = useStore(state => state.user);
   if (!open || !user?.is_authenticated) return null;
+  if (user.blocked) return <Modal title="Создание недоступно" onClose={close}><BlockedNotice /></Modal>;
   return <Wizard preset={preset} onClose={close} />;
 }
 
