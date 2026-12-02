@@ -3,8 +3,8 @@
 import LeafletMap from '@/components/common/LeafletMap';
 import { mapTiles } from '@/lib/mapTiles';
 import L from 'leaflet';
-import { MapPin, Minus, Plus } from 'lucide-react';
-import { useEffect, useRef } from 'react';
+import { LocateFixed, MapPin, Minus, Plus } from 'lucide-react';
+import { useEffect, useRef, useState } from 'react';
 import { Marker, Polyline, TileLayer, useMap } from 'react-leaflet';
 
 export interface Mark { letter: string; point: [number, number] }
@@ -26,14 +26,33 @@ function CenterReader({ reader, jump }: { reader: React.MutableRefObject<(() => 
   return null;
 }
 
-function Zoom() {
+function Controls() {
   const map = useMap();
   const box = useRef<HTMLDivElement>(null);
-  useEffect(() => { if (box.current) L.DomEvent.disableClickPropagation(box.current); }, []);
-  const button = 'grid h-10 w-10 place-items-center bg-white text-gray-800 hover:bg-gray-50';
-  return <div ref={box} className="absolute bottom-3 right-3 z-[1000] flex flex-col overflow-hidden rounded-xl border border-gray-200 shadow-md">
-    <button type="button" className={button} aria-label="Приблизить" onClick={() => map.zoomIn()}><Plus aria-hidden="true" className="h-5 w-5" /></button>
-    <button type="button" className={`${button} border-t`} aria-label="Отдалить" onClick={() => map.zoomOut()}><Minus aria-hidden="true" className="h-5 w-5" /></button>
+  const [locating, setLocating] = useState(false);
+  const [error, setError] = useState('');
+  useEffect(() => { if (box.current) { L.DomEvent.disableClickPropagation(box.current); L.DomEvent.disableScrollPropagation(box.current); } }, []);
+  function locate() {
+    setError('');
+    if (!navigator.geolocation) { setError('Браузер не умеет определять местоположение'); return; }
+    setLocating(true);
+    navigator.geolocation.getCurrentPosition(({ coords }) => {
+      setLocating(false);
+      map.setView([coords.latitude, coords.longitude], 17);
+    }, failure => {
+      setLocating(false);
+      setError(failure.code === failure.PERMISSION_DENIED ? 'Доступ к геолокации запрещён в настройках браузера' : 'Не удалось определить местоположение');
+    }, { enableHighAccuracy: true, timeout: 10000 });
+  }
+  const button = 'grid h-11 w-11 place-items-center bg-white text-gray-800 hover:bg-gray-50';
+  return <div ref={box} className="absolute bottom-3 right-3 z-[1000] flex flex-col items-end gap-2">
+    {error && <p role="status" className="max-w-[14rem] rounded-lg bg-white px-3 py-2 text-xs text-gray-700 shadow">{error}</p>}
+    <button type="button" className={`${button} rounded-full border border-gray-200 shadow-md ${locating ? 'text-primary' : ''}`}
+      aria-label="Моё местоположение" title="Моё местоположение" onClick={locate}><LocateFixed aria-hidden="true" className="h-5 w-5" /></button>
+    <div className="flex flex-col overflow-hidden rounded-xl border border-gray-200 shadow-md">
+      <button type="button" className={button} aria-label="Приблизить" onClick={() => map.zoomIn()}><Plus aria-hidden="true" className="h-5 w-5" /></button>
+      <button type="button" className={`${button} border-t`} aria-label="Отдалить" onClick={() => map.zoomOut()}><Minus aria-hidden="true" className="h-5 w-5" /></button>
+    </div>
   </div>;
 }
 
@@ -47,7 +66,7 @@ export default function PointPickerMap({ center, letter, others, reader, jump }:
       <TileLayer {...mapTiles} />
       <CenterReader reader={reader} jump={jump} />
       {others.map(mark => <Marker key={mark.letter} position={mark.point} icon={letterIcon(mark.letter)} interactive={false} />)}
-      <Zoom />
+      <Controls />
     </LeafletMap>
     <div aria-hidden="true" className="pointer-events-none absolute left-1/2 top-1/2 z-[1000] -translate-x-1/2 -translate-y-full">
       {letter

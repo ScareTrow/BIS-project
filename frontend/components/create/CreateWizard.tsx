@@ -310,7 +310,7 @@ function PickStep({ draft, target, delivery, onCancel, onDone }: {
     } catch { setMessage('Поиск временно недоступен. Передвиньте карту к нужному месту.'); }
   }
 
-  return <div className="flex flex-col gap-3">
+  return <div className="flex h-full min-h-[420px] flex-col gap-3">
     <form onSubmit={search} className="flex gap-2">
       <label className="sr-only" htmlFor="pick-search">Найти адрес</label>
       <input id="pick-search" value={query} onChange={event => setQuery(event.target.value)} placeholder="Найти адрес"
@@ -322,7 +322,7 @@ function PickStep({ draft, target, delivery, onCancel, onDone }: {
       {results.map((point, index) => <li key={index}><button type="button" className="w-full p-3 text-left text-sm hover:bg-gray-50"
         onClick={() => { setJump([point.latitude, point.longitude]); setResults([]); }}>{point.address}</button></li>)}
     </ul>}
-    <div className="h-[calc(100dvh-15rem)] min-h-[280px] md:h-[26rem]">
+    <div className="min-h-[280px] flex-1 md:h-[26rem] md:flex-none">
       <PointPickerMap center={center} letter={delivery ? (target === 'location' ? 'А' : 'Б') : undefined} others={others} reader={reader} jump={jump} />
     </div>
     <div className="flex gap-2">
