@@ -19,7 +19,7 @@ export default function AdCard({ ad, href, distance }: { ad: Application; href: 
       {ad.photos.length > 0 && <span className="ml-auto inline-flex items-center gap-0.5 text-xs text-gray-400" title="Есть фото"><Camera aria-hidden="true" className="h-3.5 w-3.5" />{ad.photos.length}<span className="sr-only"> фото</span></span>}
     </div>
     <CategoryLabel category={ad.category} />
-    <p className="line-clamp-4 break-words text-sm text-gray-900">{ad.description}</p>
+    <p className="line-clamp-3 break-words [overflow-wrap:anywhere] text-sm text-gray-900">{ad.description}</p>
     <div className="mt-auto flex min-w-0 items-center gap-2 pt-1 text-xs text-gray-500">
       <AvatarImage src={author.avatar} name={fullName(author)} className="h-6 w-6 text-[10px]" />
       <span className="min-w-0 truncate font-medium text-gray-700">{author.first_name}</span>

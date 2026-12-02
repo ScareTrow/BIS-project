@@ -60,7 +60,7 @@ function Row({ title, urgent, status, meta, detail, children }: {
   return <>
     <div className="min-w-0 flex-1 space-y-0.5">
       <div className="flex items-start justify-between gap-3">
-        <p className="line-clamp-2 min-w-0 break-words font-medium text-gray-900">
+        <p className="min-w-0 truncate font-medium text-gray-900" title={title}>
           {urgent && <span className="mr-1.5 text-xs font-semibold uppercase text-red-700">{urgent}</span>}{title}
         </p>
         <span className="hidden sm:inline">{status}</span>
