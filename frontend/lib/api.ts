@@ -75,7 +75,10 @@ http.interceptors.response.use(
   error => {
     const detail = error.response?.data;
     const tooLarge = error.response?.status === 413 ? 'Фото слишком большие. Уменьшите их или приложите меньше фото.' : '';
-    error.message = detail?.error || detail?.message || tooLarge || error.message;
+    const status = error.response?.status;
+    const fallback = status ? `Ошибка сервера (${status}). Попробуйте ещё раз.`
+      : error.code === 'ERR_CANCELED' ? error.message : 'Не удалось связаться с сервером. Проверьте интернет и попробуйте ещё раз.';
+    error.message = (typeof detail === 'object' && (detail?.error || detail?.message)) || tooLarge || fallback;
     return Promise.reject(error);
   },
 );

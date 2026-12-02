@@ -107,7 +107,22 @@ function Wizard({ preset, onClose }: { preset: AdKind | null; onClose: () => voi
     }
     data.append('client_token', draft.token);
     if (need) { data.append('helpers_needed', String(draft.helpers)); data.append('urgent', String(draft.urgent)); }
-    for (const photo of await Promise.all(photos.map(shrinkPhoto))) data.append('photos', photo);
+    // Read every photo into memory first: a photo the browser can no longer read breaks the whole upload.
+    let ready: File[];
+    try {
+      ready = await Promise.all(photos.map(async photo => {
+        const copy = new File([await photo.arrayBuffer()], photo.name, { type: photo.type || 'image/jpeg' });
+        return shrinkPhoto(copy);
+      }));
+    } catch {
+      setPhotos([]);
+      setErrors({ photos: 'Не удалось прочитать фото. Добавьте их заново.' });
+      update({ step: 1 });
+      sending.current = false;
+      setBusy(false);
+      return;
+    }
+    for (const photo of ready) data.append('photos', photo);
     try {
       const created = await apiClient.createApplication(data);
       clearDraft();

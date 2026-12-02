@@ -59,10 +59,15 @@ function open(): Promise<IDBDatabase | null> {
 export async function savePhotos(photos: File[]) {
   const db = await open();
   if (!db) return;
+  // Store the bytes, not the File: iOS Safari can lose access to a picked file later.
+  let items: { name: string; type: string; data: ArrayBuffer }[];
+  try {
+    items = await Promise.all(photos.map(async photo => ({ name: photo.name, type: photo.type, data: await photo.arrayBuffer() })));
+  } catch { return; }
   await new Promise<void>(resolve => {
     try {
       const tx = db.transaction(STORE, 'readwrite');
-      tx.objectStore(STORE).put(photos.map(photo => ({ name: photo.name, type: photo.type, blob: photo })), 'photos');
+      tx.objectStore(STORE).put(items, 'photos');
       tx.oncomplete = tx.onerror = tx.onabort = () => resolve();
     } catch { resolve(); }
   });
@@ -75,8 +80,9 @@ export async function loadPhotos(): Promise<File[]> {
     try {
       const request = db.transaction(STORE, 'readonly').objectStore(STORE).get('photos');
       request.onsuccess = () => {
-        const items = (request.result || []) as { name: string; type: string; blob: Blob }[];
-        resolve(items.map(item => new File([item.blob], item.name, { type: item.type })));
+        const items = (request.result || []) as { name: string; type: string; data?: ArrayBuffer; blob?: Blob }[];
+        resolve(items.filter(item => item.data || item.blob)
+          .map(item => new File([(item.data || item.blob)!], item.name, { type: item.type })));
       };
       request.onerror = () => resolve([]);
     } catch { resolve([]); }
