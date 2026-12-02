@@ -35,8 +35,8 @@ test('the about icon opens and closes the about panel', async () => {
   fireEvent.keyDown(document, { key: 'Escape' });
   await waitFor(() => expect(screen.queryByRole('dialog')).not.toBeInTheDocument());
   fireEvent.click(icon);
-  fireEvent.click(await screen.findByRole('button', { name: 'Закрыть' }));
-  await waitFor(() => expect(screen.queryByRole('dialog')).not.toBeInTheDocument());
+  await screen.findByRole('dialog');
+  expect(screen.queryByRole('button', { name: 'Закрыть' })).not.toBeInTheDocument();
 });
 
 test.each([[false, false], [true, true]])('moderation link only for moderators (isAdmin=%s)', (isAdmin, shown) => {
