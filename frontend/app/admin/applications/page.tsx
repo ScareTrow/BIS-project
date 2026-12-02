@@ -37,7 +37,7 @@ export default function AdminApplications() {
       </label>
     </div>
     {items === null ? <p>Загрузка…</p> : !items.length ? <p className="card text-gray-600">Ничего не найдено.</p> :
-      <div className="grid gap-4 lg:grid-cols-2">
+      <div className="grid grid-cols-1 gap-4 lg:grid-cols-2">
         {items.map(item => <ModerationCard key={item.id} application={item}
           onChange={next => setItems(current => (current || []).map(old => old.id === next.id ? next : old))} />)}
       </div>}

@@ -65,7 +65,7 @@ export function ModerationCard({ application, onChange }: { application: Applica
     finally { setBusy(false); }
   }
 
-  return <article className={`card space-y-3 ${a.urgent ? 'border-red-300' : ''}`}>
+  return <article className={`card min-w-0 space-y-3 overflow-hidden p-4 sm:p-6 ${a.urgent ? 'border-red-300' : ''}`}>
     <div className="flex flex-wrap items-center gap-2">
       <KindBadge kind={a.kind} />
       {a.urgent && <UrgentBadge />}
@@ -79,8 +79,9 @@ export function ModerationCard({ application, onChange }: { application: Applica
       {!!a.reports?.length && <Badge tone="danger">Жалобы: {a.reports.length}</Badge>}
     </div>
     <p className="whitespace-pre-line break-words">{a.description}</p>
-    <PhotoGallery photos={a.photos.map((src, i) => ({ src, alt: `Фото ${i + 1}` }))} />
-    <p className="text-sm text-gray-600">
+    <PhotoGallery photos={a.photos.map((src, i) => ({ src, alt: `Фото ${i + 1}` }))}
+      thumbClassName="h-28 w-auto max-w-full rounded border bg-gray-50 object-contain" />
+    <p className="break-words text-sm text-gray-600">
       <Link href={`/users/${a.creator.id}`} className="text-primary hover:underline">{fullName(a.creator)}</Link>
       {' · '}{formatDate(a.created_at || a.date)}{(a.address || a.city) && <> · {a.address || a.city}</>}
       {a.kind === 'need' && <> · помощников: {a.accepted_count}/{a.helpers_needed}</>}
@@ -90,7 +91,7 @@ export function ModerationCard({ application, onChange }: { application: Applica
     <ComplaintList reports={a.reports} />
     {actions.includes('approve') && <Button size="sm" busy={busy} onClick={() => run('approve')}>{a.status === 'pending' ? 'Одобрить и опубликовать' : 'Проверено'}</Button>}
     {actions.includes('reject') && <div className="flex flex-col gap-2 sm:flex-row">
-      <input className="form-input" aria-label="Причина отклонения" placeholder="Причина отклонения (увидит автор)" maxLength={1000}
+      <input className="form-input min-w-0 sm:flex-1" aria-label="Причина отклонения" placeholder="Причина отклонения (увидит автор)" maxLength={1000}
         value={reason} onChange={event => setReason(event.target.value)} />
       <Button size="sm" variant="danger" busy={busy} disabled={reason.trim().length < 3} onClick={() => run('reject', { reason })}>Отклонить</Button>
       {actions.includes('mark_false') && <Button size="sm" variant="ghost" busy={busy}

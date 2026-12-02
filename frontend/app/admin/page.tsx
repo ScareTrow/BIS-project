@@ -22,7 +22,7 @@ export default function ModerationQueue() {
     {error && <p role="alert" className="text-danger-dark">Не удалось загрузить очередь.</p>}
     {items === null && !error && <p>Загрузка…</p>}
     {items?.length === 0 && <p className="card text-gray-600">Очередь пуста.</p>}
-    <div className="grid gap-4 lg:grid-cols-2">
+    <div className="grid grid-cols-1 gap-4 lg:grid-cols-2">
       {items?.map(item => <ModerationCard key={item.id} application={item} onChange={next => setItems(current =>
         (current || []).map(old => old.id === next.id ? next : old))} />)}
     </div>
