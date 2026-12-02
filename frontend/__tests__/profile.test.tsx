@@ -87,3 +87,20 @@ test('telegram link opens a dialog with copy button, and can be unlinked', async
   await waitFor(() => expect(unlink).toHaveBeenCalled());
   expect(await screen.findByRole('button', { name: 'Привязать Telegram' })).toBeInTheDocument();
 });
+
+test('own profile opens as others see it; editing is a separate mode', async () => {
+  const ProfilePage = (await import('@/app/profile/page')).default;
+  useStore.setState({ authLoading: false, user: { id: 2, email: 'a@x.kz', first_name: 'Айгерим', phone: '+77011234567', isAdmin: false, is_authenticated: true } });
+  jest.spyOn(apiClient, 'myApplications').mockResolvedValue({ items: [] } as never);
+  jest.spyOn(apiClient, 'myResponses').mockResolvedValue({ items: [] } as never);
+  jest.spyOn(apiClient, 'getUser').mockResolvedValue({ ...person, first_name: 'Айгерим', city: 'Алматы', helped_count: 4, reviews: [] });
+  render(<ProfilePage />);
+  expect(await screen.findByText(/помог\(ла\) по заявкам: 4/)).toBeInTheDocument();
+  expect(screen.queryByLabelText('Имя')).not.toBeInTheDocument();
+  expect(screen.queryByText(/Как видят ваш профиль/)).not.toBeInTheDocument();
+  fireEvent.click(screen.getByRole('button', { name: 'Редактировать' }));
+  expect(screen.getByLabelText('Имя')).toHaveValue('Айгерим');
+  fireEvent.click(screen.getByRole('button', { name: 'Отмена' }));
+  expect(screen.queryByLabelText('Имя')).not.toBeInTheDocument();
+  expect(screen.getByRole('button', { name: 'Редактировать' })).toBeInTheDocument();
+});

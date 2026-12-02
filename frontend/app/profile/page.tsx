@@ -3,14 +3,14 @@
 import TelegramLink from '@/components/community/TelegramLink';
 import VolunteerLocation from '@/components/community/VolunteerLocation';
 import AvatarEditor from '@/components/profile/AvatarEditor';
-import Avatar from '@/components/profile/Avatar';
 import { MyAds, MyResponses, type ResponseEntry } from '@/components/profile/ProfileLists';
+import { ProfileCard, ProfileReviews } from '@/components/profile/PublicProfileView';
 import { Button } from '@/components/ui/Button';
 import { Input } from '@/components/ui/Input';
 import { PageContainer } from '@/components/ui/PageContainer';
 import { Select } from '@/components/ui/Select';
-import { apiClient, errorText, type Application } from '@/lib/api';
-import { CITIES, fullName } from '@/lib/categories';
+import { apiClient, errorText, type Application, type PublicProfile } from '@/lib/api';
+import { CITIES } from '@/lib/categories';
 import { formatPhone } from '@/lib/phone';
 import { useFeed } from '@/lib/feed';
 import { useStore } from '@/lib/store';
@@ -26,8 +26,12 @@ export default function ProfilePage() {
 
 function Profile() {
   const router = useRouter();
-  const welcome = useSearchParams().get('welcome') === '1';
+  const params = useSearchParams();
+  const welcome = params.get('welcome') === '1';
   const { user, authLoading } = useStore();
+  // By default the profile opens as other people see it; editing is a separate mode.
+  const [editing, setEditing] = useState(welcome || params.get('edit') === '1');
+  const [profile, setProfile] = useState<PublicProfile | null>(null);
   const [tab, setTab] = useState<Tab>('requests');
   const [requests, setRequests] = useState<Application[] | null>(null);
   const [responses, setResponses] = useState<ResponseEntry[] | null>(null);
@@ -44,23 +48,27 @@ function Profile() {
     void apiClient.myResponses().then(data => setResponses(data.items)).catch(() => setResponses(current => current ?? []));
   }, [user?.is_authenticated, revision]);
 
+  // The public card; reloaded after the profile is saved (the store user changes).
+  useEffect(() => {
+    if (!user?.is_authenticated) return;
+    void apiClient.getUser(user.id).then(setProfile).catch(() => setProfile({ ...user, average_rating: user.average_rating ?? null, rating_count: user.rating_count ?? 0, helped_count: 0, reviews: [] }));
+  }, [user]);
+
   if (authLoading || !user?.is_authenticated) return <p className="container mx-auto p-6">Загрузка…</p>;
 
   return <PageContainer width="content">
-    <header className="flex flex-wrap items-center gap-4">
-      <Avatar src={user.avatar ? `/api/uploads/${user.avatar}` : null} name={fullName(user)} />
-      <div>
-        <h1 className="text-2xl font-bold">{fullName(user)}</h1>
-        <p className="text-sm text-gray-600">{user.phone ? formatPhone(user.phone) : 'Телефон не указан'}</p>
-        <p className="text-sm text-gray-700">{user.average_rating != null ? `★ ${user.average_rating} · отзывов: ${user.rating_count}` : 'Отзывов пока нет'}
-          {' · '}<Link className="text-primary underline" href={`/users/${user.id}`}>Как видят ваш профиль другие</Link></p>
-      </div>
-    </header>
+    {editing
+      ? <ProfileForm onClose={() => setEditing(false)} />
+      : profile
+        ? <ProfileCard profile={profile} action={<Button variant="secondary" size="sm" className="w-full sm:w-auto" onClick={() => setEditing(true)}>Редактировать</Button>} />
+        : <p className="card text-gray-600">Загрузка профиля…</p>}
 
-    {welcome && <p className="rounded-md bg-blue-50 p-4 text-sm text-blue-900">
-      Добро пожаловать! Укажите телефон и город ниже — телефон увидят только те, с кем вы договариваетесь о помощи.
+    {welcome && editing && <p className="rounded-md bg-blue-50 p-4 text-sm text-blue-900">
+      Добро пожаловать! Укажите телефон и город — телефон увидят только те, с кем вы договариваетесь о помощи.
       По желанию сохраните местоположение для оповещений о заявках рядом. <Link href="/" className="underline">Перейти к карте</Link>
     </p>}
+
+    {profile && <ProfileReviews profile={profile} />}
 
     <section className="card space-y-4">
       <div role="tablist" className="flex flex-wrap gap-2">
@@ -71,8 +79,6 @@ function Profile() {
       {tab === 'requests' && <MyAds items={requests} />}
       {tab === 'responses' && <MyResponses items={responses} />}
     </section>
-
-    <ProfileForm />
 
     <section className="card space-y-3">
       <h2 className="text-lg font-semibold">Telegram</h2>
@@ -89,7 +95,7 @@ function Profile() {
   </PageContainer>;
 }
 
-function ProfileForm() {
+function ProfileForm({ onClose }: { onClose: () => void }) {
   const { user, setUser } = useStore();
   const [form, setForm] = useState({
     first_name: user?.first_name || '', last_name: user?.last_name || '',
@@ -118,13 +124,13 @@ function ProfileForm() {
       const { user: fresh } = await apiClient.updateProfile(data);
       setUser({ ...fresh, is_authenticated: true });
       setAvatar(null);
-      setMessage({ text: 'Профиль сохранён' });
+      onClose();
     } catch (error) { setMessage({ text: errorText(error), error: true }); }
     finally { setBusy(false); }
   }
 
   return <form className="card space-y-4" onSubmit={save}>
-    <h2 className="text-lg font-semibold">Личные данные</h2>
+    <h1 className="text-xl font-bold">Редактирование профиля</h1>
     <div className="grid gap-4 sm:grid-cols-2">
       <Input id="first_name" label="Имя" value={form.first_name} maxLength={150} onChange={event => setForm({ ...form, first_name: event.target.value })} />
       <Input id="last_name" label="Фамилия (необязательно)" value={form.last_name} maxLength={150} onChange={event => setForm({ ...form, last_name: event.target.value })} />
@@ -148,7 +154,10 @@ function ProfileForm() {
     {editing && <AvatarEditor file={editing} onCancel={() => setEditing(null)}
       onDone={file => { setAvatar(file); setEditing(null); }} />}
     {message && <p role={message.error ? 'alert' : 'status'} className={message.error ? 'text-danger-dark' : 'text-success'}>{message.text}</p>}
-    <Button type="submit" busy={busy}>Сохранить</Button>
+    <div className="flex flex-wrap gap-2">
+      <Button type="submit" busy={busy}>Сохранить</Button>
+      <Button type="button" variant="secondary" disabled={busy} onClick={onClose}>Отмена</Button>
+    </div>
   </form>;
 }
 
