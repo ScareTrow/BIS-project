@@ -131,6 +131,9 @@ def serialize(application, user=None, *, detail=False):
         data['response_count'] = sum(r.status in (R.PENDING, R.ACCEPTED, R.COMPLETED) for r in application.responses)
         data['new_responses'] = sum(r.status == R.PENDING for r in application.responses)
         data['reviewed'] = application.moderated_at is not None
+        ends = workflow.expires_at(application)
+        data['expires_at'] = ends.isoformat() if ends else None
+        data['renewable'] = workflow.renewable(application)
         data['created_at'] = application.date.isoformat() if application.date else None
     if not detail:
         return data
@@ -291,7 +294,7 @@ def author_action(reference, action):
         workflow.respond(application, current_user.id)
     elif action == 'helpers':
         workflow.set_helpers(application, current_user, data.get('helpers_needed'))
-    elif action == 'confirm':
+    elif action in ('confirm', 'extend'):
         workflow.confirm(application, current_user)
     elif action == 'restore':
         workflow.restore(application, current_user)

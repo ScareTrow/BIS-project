@@ -20,7 +20,7 @@ RESPONSE_NAMES = {R.PENDING: 'ожидает решения', R.ACCEPTED: 'пр�
 
 def status_name(application):
     if application.hidden_at is not None:
-        return 'скрыто как неактуальное'
+        return 'срок публикации истёк'
     return (OFFER_STATUS_NAMES if workflow.is_offer(application) else STATUS_NAMES)[application.status]
 
 
@@ -78,7 +78,9 @@ def manage_view(application, user):
     if 'reopen' in actions:
         rows.append([{'text': '🔄 Возобновить набор', 'callback_data': f'reopen:{application.id}'}])
     if 'restore' in actions:
-        rows.append([{'text': '♻️ Вернуть в ленту', 'callback_data': f'keep:{application.id}'}])
+        rows.append([{'text': '♻️ Активировать', 'callback_data': f'keep:{application.id}'}])
+    if 'extend' in actions:
+        rows.append([{'text': '⏳ Продлить на 72 ч', 'callback_data': f'keep:{application.id}'}])
     if 'complete' in actions:
         rows.append([{'text': '✅ Закрыть объявление' if offer else '✅ Помощь получена — завершить',
                       'callback_data': f'done:{application.id}'}])
@@ -213,11 +215,14 @@ async def handle_request_action(callback: CallbackQuery, state: FSMContext):
                 application = workflow.locked_request(int(parts[1]))
                 if application.hidden_at is not None:
                     workflow.restore(application, user)
+                    note = '♻️ Объявление снова в ленте на 72 часа.'
                 else:
                     workflow.confirm(application, user)
+                    note = ('⏳ Срок публикации продлён на 72 часа.' if application.status == S.OPEN
+                            else '✅ Отметили, что заявка ещё в работе.')
                 db.session.commit()
                 text, rows = manage_view(application, user)
-                text = '✅ Отметили, что объявление актуально.\n\n' + text
+                text = note + '\n\n' + text
             elif kind in ('closerec', 'reopen'):
                 application = workflow.locked_request(int(parts[1]))
                 workflow.transition(application, 'close_recruitment' if kind == 'closerec' else 'reopen', user)

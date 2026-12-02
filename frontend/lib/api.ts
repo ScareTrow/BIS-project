@@ -6,8 +6,8 @@ export type RequestStatus = 'pending' | 'open' | 'in_progress' | 'completed' | '
 export type ResponseStatus = 'pending' | 'accepted' | 'declined' | 'withdrawn' | 'cancelled' | 'completed' | 'excluded';
 export type Priority = 'normal' | 'high';
 export type RequestAction = 'approve' | 'reject' | 'complete' | 'cancel' | 'close_recruitment' | 'reopen' | 'set_helpers'
-  | 'confirm' | 'restore' | 'mark_false' | 'respond' | 'reserve' | 'report';
-export type AuthorAction = 'complete' | 'cancel' | 'close-recruitment' | 'reopen' | 'confirm' | 'restore';
+  | 'confirm' | 'extend' | 'restore' | 'mark_false' | 'respond' | 'reserve' | 'report';
+export type AuthorAction = 'complete' | 'cancel' | 'close-recruitment' | 'reopen' | 'confirm' | 'extend' | 'restore';
 export type ApplicationRef = string | number;
 
 export interface Person {
@@ -41,6 +41,10 @@ export interface Application {
   date: string; photos: string[]; creator: Person; is_own: boolean;
   // author and moderators only
   response_count?: number; new_responses?: number; reviewed?: boolean; created_at?: string;
+  /** Open and published: when it leaves the feed unless extended. */
+  expires_at?: string | null;
+  /** Passed moderation, so the author may extend or activate it again. */
+  renewable?: boolean;
   // detail only
   closed_at?: string | null; actions?: RequestAction[];
   my_response?: { id: number; status: ResponseStatus; can_rate?: boolean } | null;

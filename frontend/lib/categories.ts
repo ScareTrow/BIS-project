@@ -30,7 +30,7 @@ export const REQUEST_STATUS: Record<RequestStatus, { label: string; tone: 'info'
 
 /** Status of an ad as its author sees it in the profile. */
 export function adStatus(ad: Pick<Application, 'kind' | 'status' | 'hidden'>): { label: string; tone: 'info' | 'warning' | 'success' | 'danger' | 'neutral' } {
-  if (ad.hidden && ad.status === 'open') return { label: 'Скрыто как неактуальное', tone: 'warning' };
+  if (ad.hidden && ad.status === 'open') return { label: 'Срок публикации истёк', tone: 'warning' };
   if (ad.kind === 'offer') {
     const labels: Record<RequestStatus, string> = {
       pending: 'На модерации', open: 'Доступно', in_progress: 'Забронировано', completed: 'Закрыто',

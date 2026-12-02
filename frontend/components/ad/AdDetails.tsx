@@ -211,8 +211,10 @@ function OwnerPanel({ ad, run, busy }: { ad: Application; run: Run; busy: boolea
     </p>
     {ad.status === 'rejected' && ad.rejection_reason && <p className="rounded-lg bg-red-50 p-3 text-sm text-red-900">Причина отклонения: {ad.rejection_reason}</p>}
     {ad.hidden && ad.status === 'open' && <div className="space-y-2 rounded-lg bg-amber-50 p-3 text-sm text-amber-900">
-      <p>Объявление скрыто из ленты и с карты: вы давно не подтверждали актуальность. Отклики сохранены.</p>
-      <button type="button" disabled={busy} className="rounded-lg bg-primary px-3.5 py-2 font-semibold text-white" onClick={() => act('restore', 'Объявление снова в ленте')}>Вернуть в ленту</button>
+      <p>Срок публикации истёк: объявление скрыто из ленты и с карты. Отклики сохранены.</p>
+      <p>{ad.reviewed
+        ? <>Активировать его можно в <Link href="/profile" className="font-semibold underline">Профиль → Мои объявления → Неактивные</Link>.</>
+        : 'Активировать его можно будет после проверки модератором.'}</p>
     </div>}
 
     {need && actions.includes('set_helpers') && <HelpersStepper ad={ad} run={run} busy={busy} />}
@@ -244,9 +246,7 @@ function OwnerPanel({ ad, run, busy }: { ad: Application; run: Run; busy: boolea
         prompt={need ? 'Завершить заявку? Принятые помощники будут отмечены как оказавшие помощь.' : 'Закрыть объявление? Вы договорились о передаче.'}
         onConfirm={() => act('complete', need ? 'Заявка завершена. Можно оценить помощников.' : 'Объявление закрыто')} />}
       {actions.includes('confirm') && <button type="button" disabled={busy} className="rounded-lg px-3.5 py-2 text-sm font-semibold text-primary hover:bg-blue-50"
-        onClick={() => act('confirm', ad.status === 'open' ? 'Отметили: объявление актуально' : 'Отметили: ещё в работе')}>
-        {ad.status === 'open' ? 'Ещё актуально' : 'Ещё в работе'}
-      </button>}
+        onClick={() => act('confirm', 'Отметили: ещё в работе')}>Ещё в работе</button>}
       {actions.includes('cancel') && <Confirm danger label="Отменить объявление" busy={busy}
         prompt="Отменить объявление? Оно скроется из ленты, участники получат уведомление. Это нельзя отменить."
         onConfirm={() => act('cancel', 'Объявление отменено')} />}

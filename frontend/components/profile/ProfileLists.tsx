@@ -4,8 +4,10 @@ import { ChevronRight } from 'lucide-react';
 import Link from 'next/link';
 import { useState, type ReactNode } from 'react';
 import { buttonClassName } from '@/components/ui/Button';
-import type { Application, RequestStatus, ResponseStatus } from '@/lib/api';
+import { useToast } from '@/components/ui/Toast';
+import { apiClient, errorText, type Application, type RequestStatus, type ResponseStatus } from '@/lib/api';
 import { adStatus, CATEGORY_META, formatDate, KIND_META, RESERVATION_STATUS, RESPONSE_STATUS } from '@/lib/categories';
+import { useFeed } from '@/lib/feed';
 import { useAdParam } from '@/lib/links';
 
 export type ResponseEntry = { response: { id: number; status: ResponseStatus }; application: Application };
@@ -29,6 +31,16 @@ const RESPONSE_TONE: Record<ResponseStatus, Tone> = {
 };
 
 const isCurrentRequest = (status: RequestStatus) => status === 'pending' || status === 'open' || status === 'in_progress';
+/** An open ad whose publication ran out lives under «Неактивные» until the author activates it again. */
+const expired = (app: Application) => app.status === 'open' && app.hidden;
+const isCurrentAd = (app: Application) => isCurrentRequest(app.status) && !expired(app);
+const EXTEND_WINDOW_MS = 24 * 3600 * 1000;
+/** Hours left when a published ad is in its last day, otherwise null. */
+function hoursLeft(app: Application, moment = Date.now()) {
+  if (!app.renewable || !app.expires_at || expired(app)) return null;
+  const left = new Date(app.expires_at).getTime() - moment;
+  return left <= EXTEND_WINDOW_MS ? Math.max(0, Math.ceil(left / 3600000)) : null;
+}
 const isCurrentResponse = ({ response, application }: ResponseEntry) =>
   (response.status === 'pending' || response.status === 'accepted') && isCurrentRequest(application.status);
 
@@ -65,9 +77,9 @@ function Row({ title, urgent, status, meta, detail, children }: {
 
 const ROW = 'flex items-center gap-3 px-3 py-3 sm:px-4';
 
-function ApplicationRow({ application, status }: { application: Application; status: ReactNode }) {
+function ApplicationRow({ application, status, note }: { application: Application; status: ReactNode; note?: string | false | null }) {
   const { href } = useAdParam();
-  const current = isCurrentRequest(application.status);
+  const current = isCurrentRequest(application.status) && !expired(application);
   const urgent = current && application.urgent ? 'Срочно' : '';
   const need = application.kind === 'need';
   return <Link href={href(application.public_id)} scroll={false} className={`${ROW} hover:bg-gray-50`}>
@@ -76,7 +88,7 @@ function ApplicationRow({ application, status }: { application: Application; sta
       detail={[KIND_META[application.kind]?.label, CATEGORY_META[application.category]?.label, shortAddress(application.address, application.city)].filter(Boolean).join(' · ')}
       meta={[formatDate(application.created_at || application.date),
         need && current && `принято ${application.accepted_count} из ${application.helpers_needed}`,
-        need && current && (application.new_responses ?? 0) > 0 && `новых откликов: ${application.new_responses}`]}>
+        need && current && (application.new_responses ?? 0) > 0 && `новых откликов: ${application.new_responses}`, note]}>
       <ChevronRight className="h-4 w-4 shrink-0 text-gray-400" aria-hidden="true" />
     </Row>
   </Link>;
@@ -115,13 +127,45 @@ function Section<T>({ items, isCurrent, action, render }: {
   </div>;
 }
 
+/** «Продлить» for a published ad in its last day, «Активировать» for one whose publication ran out. */
+function RenewButton({ app }: { app: Application }) {
+  const toast = useToast();
+  const refresh = useFeed(state => state.refresh);
+  const [busy, setBusy] = useState(false);
+  const action = expired(app) ? 'restore' : 'extend';
+  const run = async () => {
+    setBusy(true);
+    try {
+      await apiClient.authorAction(app.public_id, action);
+      toast?.show({ title: action === 'restore' ? 'Объявление снова в ленте на 72 часа' : 'Срок публикации продлён на 72 часа' });
+      refresh();
+    } catch (error) {
+      toast?.show({ title: errorText(error), tone: 'error' });
+    } finally {
+      setBusy(false);
+    }
+  };
+  return <div className="px-3 pb-3 pl-7 sm:px-4 sm:pl-8">
+    <button type="button" disabled={busy} onClick={run}
+      className={buttonClassName({ size: 'sm', variant: action === 'restore' ? 'primary' : 'secondary' })}>
+      {action === 'restore' ? 'Активировать' : 'Продлить'}
+    </button>
+  </div>;
+}
+
 export function MyAds({ items }: { items: Application[] | null }) {
-  return <Section items={items} isCurrent={app => isCurrentRequest(app.status)}
+  return <Section items={items} isCurrent={isCurrentAd}
     action={<Link href="/?create=1" className={buttonClassName({ size: 'sm' })}>Создать объявление</Link>}
     render={app => {
       const status = adStatus(app);
+      const left = hoursLeft(app);
+      const note = expired(app)
+        ? (app.renewable ? 'отклики сохранены' : 'активировать можно после проверки модератором')
+        : left !== null && `срок публикации истекает через ${left} ч`;
       return <li key={app.id}>
-        <ApplicationRow application={app} status={<Status label={status.label} tone={app.hidden && app.status === 'open' ? 'warning' : REQUEST_TONE[app.status] || 'neutral'} />} />
+        <ApplicationRow application={app} note={note}
+          status={<Status label={status.label} tone={expired(app) ? 'warning' : REQUEST_TONE[app.status] || 'neutral'} />} />
+        {((expired(app) && app.renewable) || left !== null) && <RenewButton app={app} />}
       </li>;
     }} />;
 }

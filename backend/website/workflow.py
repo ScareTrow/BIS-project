@@ -62,7 +62,11 @@ CLOSING_RESPONSES = {
 }
 
 # Relevance reminders, hours since publication or the author's last confirmation.
-OPEN_REMINDERS = ((1, 6), (2, 24), (3, 48), (4, 72))     # 3: «скроем через сутки», 4: hide
+# An open ad is published for 72 h; at 48 h the author is told it expires in a day, at 72 h it is hidden.
+# Stage numbers stay 3/4 so ads that already got the old 6 h / 24 h reminders continue correctly.
+PUBLICATION_HOURS = 72
+EXTEND_WINDOW_HOURS = 24
+OPEN_REMINDERS = ((3, PUBLICATION_HOURS - EXTEND_WINDOW_HOURS), (4, PUBLICATION_HOURS))
 WORK_REMINDERS = ((1, 6), (2, 24))
 
 
@@ -120,6 +124,28 @@ def accepted(application):
 def holder(application):
     """The recipient who reserved an offer."""
     return next(iter(accepted(application)), None)
+
+
+def expires_at(application):
+    """When an open ad leaves the feed unless the author extends it."""
+    if application.status != S.OPEN or application.hidden_at is not None or application.confirmed_at is None:
+        return None
+    since = application.confirmed_at
+    if since.tzinfo is None:
+        since = since.replace(tzinfo=timezone.utc)
+    return since + timedelta(hours=PUBLICATION_HOURS)
+
+
+def renewable(application):
+    """Only ads a moderator has seen can be extended or activated again by the author."""
+    return application.status == S.OPEN and application.moderated_at is not None
+
+
+def extendable(application, moment=None):
+    """«Продлить»: a published ad in its last day."""
+    ends = expires_at(application)
+    return (renewable(application) and ends is not None
+            and ends - (moment or now()) <= timedelta(hours=EXTEND_WINDOW_HOURS))
 
 
 def restart_clock(application):
@@ -286,9 +312,11 @@ def allowed_actions(application, user):
             actions.append(action)
     if own and application.status == S.OPEN and not is_offer(application) and application.hidden_at is None:
         actions.append('set_helpers')
-    if own and application.status in S.LIVE and application.hidden_at is None:
+    if own and application.status == S.IN_PROGRESS:
         actions.append('confirm')
-    if own and application.hidden_at is not None and application.status == S.OPEN:
+    if own and extendable(application):
+        actions.append('extend')
+    if own and application.hidden_at is not None and renewable(application):
         actions.append('restore')
     if is_moderator(user) and unreviewed(application) and application.status != S.PENDING:
         actions.append('approve')
@@ -399,6 +427,8 @@ def confirm(application, actor):
     require_author(application, actor)
     if application.status not in S.LIVE or application.hidden_at is not None:
         raise Conflict('Объявление уже закрыто или скрыто')
+    if application.status == S.OPEN and not renewable(application):
+        raise Conflict('Продлить можно после проверки модератором')
     restart_clock(application)
     return application
 
@@ -408,6 +438,8 @@ def restore(application, actor):
     require_author(application, actor)
     if application.hidden_at is None or application.status != S.OPEN:
         raise Conflict('Объявление не скрыто')
+    if not renewable(application):
+        raise Conflict('Активировать можно после проверки модератором')
     application.hidden_at = None
     restart_clock(application)
     return application
@@ -659,20 +691,26 @@ def send_reminder(application, stage):
     ref = application.id
     offer = is_offer(application)
     if application.status == S.OPEN:
+        moderated = renewable(application)
         if stage == 4:
             application.hidden_at = now()
-            notify(application.user_id, 'Объявление скрыто',
-                   f'{title(application)} скрыто из ленты и с карты: вы давно не подтверждали актуальность. '
-                   'Его можно вернуть в профиле, отклики сохранены.', 'ad_hidden', application)
+            text = f'{title(application)}: срок публикации истёк, объявление скрыто из ленты и с карты. Отклики сохранены.'
+            buttons = None
+            if moderated:
+                text += ' Активировать его можно в Профиль → Мои объявления → Неактивные.'
+                buttons = [[{'text': '♻️ Активировать', 'callback_data': f'keep:{ref}'}]]
+            notify(application.user_id, 'Срок публикации истёк', text, 'ad_hidden', application, buttons=buttons)
             return
-        question = 'Ваше предложение ещё актуально?' if offer else 'Вам ещё нужна помощь?'
-        if stage == 3:
-            question += ' Если не ответить, через сутки объявление будет скрыто из ленты.'
-        buttons = ([[{'text': '✅ Да, актуально', 'callback_data': f'keep:{ref}'},
-                     {'text': '🚫 Снять', 'callback_data': f'cancel:{ref}'}]] if offer else
-                   [[{'text': '▶️ Продолжить набор', 'callback_data': f'keep:{ref}'},
-                     {'text': '⏹ Завершить набор', 'callback_data': f'closerec:{ref}'}]])
-        notify(application.user_id, question.split('?')[0] + '?', f'{title(application)}. {question}',
+        text = f'{title(application)}: срок публикации истекает через 24 часа.'
+        if moderated:
+            text += ' Продлить можно в Профиль → Мои объявления.'
+            buttons = [[{'text': '⏳ Продлить', 'callback_data': f'keep:{ref}'},
+                        ({'text': '🚫 Снять', 'callback_data': f'cancel:{ref}'} if offer else
+                         {'text': '⏹ Завершить набор', 'callback_data': f'closerec:{ref}'})]]
+        else:
+            text += ' Продлить его можно будет после проверки модератором.'
+            buttons = None
+        notify(application.user_id, 'Срок публикации скоро истечёт', text,
                'relevance_reminder', application, buttons=buttons)
     elif offer:
         notify(application.user_id, 'Передали помощь?',

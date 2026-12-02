@@ -39,6 +39,26 @@ test('my ads split into current and history', () => {
   expect(screen.getByText('Готовая')).toBeInTheDocument();
 });
 
+test('expired ads move to Неактивные and are activated from there; ads in their last day can be extended', async () => {
+  const restore = jest.spyOn(apiClient, 'authorAction').mockResolvedValue(request());
+  const soon = new Date(Date.now() + 5 * 3600 * 1000).toISOString();
+  const later = new Date(Date.now() + 60 * 3600 * 1000).toISOString();
+  render(<MyAds items={[
+    request({ id: 1, public_id: 'a', description: 'Скоро истечёт', renewable: true, expires_at: soon }),
+    request({ id: 2, public_id: 'b', description: 'Свежая', renewable: true, expires_at: later }),
+    request({ id: 3, public_id: 'c', description: 'Истекла', hidden: true, renewable: true }),
+    request({ id: 4, public_id: 'd', description: 'Без проверки', hidden: true, renewable: false }),
+  ]} />);
+  expect(screen.getAllByRole('button', { name: 'Продлить' })).toHaveLength(1);
+  expect(screen.getByText(/истекает через 5 ч/)).toBeInTheDocument();
+  expect(screen.queryByText('Истекла')).not.toBeInTheDocument();
+  fireEvent.click(screen.getByRole('tab', { name: /Неактивные/ }));
+  expect(screen.getByText('Без проверки')).toBeInTheDocument();
+  expect(screen.getByText(/после проверки модератором/)).toBeInTheDocument();
+  fireEvent.click(screen.getByRole('button', { name: 'Активировать' }));
+  await waitFor(() => expect(restore).toHaveBeenCalledWith('c', 'restore'));
+});
+
 test('empty tabs show only the action button, without the list', () => {
   render(<MyAds items={[]} />);
   expect(screen.getByRole('link', { name: 'Создать объявление' })).toHaveAttribute('href', '/?create=1');
