@@ -66,7 +66,7 @@ export function ModerationCard({ application, onChange }: { application: Applica
     finally { setBusy(false); }
   }
 
-  return <article className={`card min-w-0 space-y-3 overflow-hidden p-4 sm:p-6 ${a.urgent ? 'border-red-300' : ''}`}>
+  return <article className={`card flex min-w-0 flex-col gap-3 overflow-hidden p-4 sm:p-6 ${a.urgent ? 'border-red-300' : ''}`}>
     <div className="flex flex-wrap items-center gap-2">
       <KindBadge kind={a.kind} />
       {a.urgent && <UrgentBadge />}
@@ -89,21 +89,23 @@ export function ModerationCard({ application, onChange }: { application: Applica
     </p>
     {a.rejection_reason && <p className="text-sm text-red-800">Причина: {a.rejection_reason}</p>}
     <ComplaintList reports={a.reports} />
-    {actions.includes('approve') && <Button size="sm" busy={busy} onClick={() => run('approve')}>Одобрить и опубликовать</Button>}
-    {actions.includes('reject') && <div className="flex flex-col gap-2 sm:flex-row">
-      <input className="form-input min-w-0 sm:flex-1" aria-label="Причина отклонения" placeholder="Причина отклонения (увидит автор)" maxLength={1000}
-        value={reason} onChange={event => setReason(event.target.value)} />
-      <Button size="sm" variant="danger" busy={busy} disabled={reason.trim().length < 3} onClick={() => run('reject', { reason })}>Отклонить</Button>
-    </div>}
-    {actions.includes('mark_false') && (confirmFalse
-      ? <div className="space-y-2 rounded-lg bg-red-50 p-3 text-sm text-red-900">
+    {/* Decisions stick to the bottom, so cards in one row keep them on the same line. */}
+    {(actions.some(action => ['approve', 'reject', 'mark_false'].includes(action)) || error) && <div className="mt-auto space-y-2 border-t border-gray-100 pt-3">
+    {actions.includes('reject') && <input className="form-input w-full min-w-0" aria-label="Причина отклонения" placeholder="Причина отклонения (увидит автор)" maxLength={1000}
+      value={reason} onChange={event => setReason(event.target.value)} />}
+    <div className="flex flex-wrap gap-2 [&>button]:whitespace-nowrap">
+      {actions.includes('approve') && <Button size="sm" busy={busy} onClick={() => run('approve')}>Одобрить и опубликовать</Button>}
+      {actions.includes('reject') && <Button size="sm" variant="danger" busy={busy} disabled={reason.trim().length < 3} onClick={() => run('reject', { reason })}>Отклонить</Button>}
+      {actions.includes('mark_false') && !confirmFalse && <Button size="sm" variant="secondary" busy={busy} onClick={() => setConfirmFalse(true)}>{a.kind === 'need' ? 'Пометить как ложную' : 'Пометить как ложное'}</Button>}
+    </div>
+    {actions.includes('mark_false') && confirmFalse && <div className="space-y-2 rounded-lg bg-red-50 p-3 text-sm text-red-900">
         <p>Пометить {a.kind === 'need' ? 'заявку как ложную' : 'предложение как ложное'}? Объявление снимут с публикации и закроют, отклики отменятся. Автор увидит причину, а в его профиле засчитается ложное объявление.</p>
         <div className="flex gap-2">
           <Button size="sm" variant="danger" busy={busy} onClick={() => { setConfirmFalse(false); void run('mark-false', { reason: reason.trim() || 'Ложное объявление' }); }}>Да, пометить</Button>
           <Button size="sm" variant="secondary" disabled={busy} onClick={() => setConfirmFalse(false)}>Нет</Button>
         </div>
-      </div>
-      : <Button size="sm" variant="ghost" busy={busy} onClick={() => setConfirmFalse(true)}>{a.kind === 'need' ? 'Пометить как ложную' : 'Пометить как ложное'}</Button>)}
+      </div>}
     {error && <p role="alert" className="text-sm text-danger-dark">{error}</p>}
+    </div>}
   </article>;
 }
