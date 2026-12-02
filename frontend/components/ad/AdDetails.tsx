@@ -40,14 +40,24 @@ export function AdBody({ ad, run, busy, message }: { ad: Application; run: Run; 
     <p className="whitespace-pre-line break-words text-base text-gray-900">{ad.description}</p>
 
     <dl className="space-y-2 text-sm text-gray-700">
-      <div className="flex items-start gap-2">
+      {ad.destination && <div className="flex items-start gap-2">
+        <span aria-hidden="true" className="grid h-4 w-4 shrink-0 place-items-center rounded-full bg-gray-500 text-[10px] font-bold text-white">А</span>
+        <dd><span className="text-gray-500">Откуда: </span>{ad.address || ad.city || 'Место указано на карте'}
+          {distance != null && <span className="text-gray-500"> · {formatDistance(distance)} от вас</span>}</dd>
+      </div>}
+      {ad.destination && <div className="flex items-start gap-2">
+        <span aria-hidden="true" className="grid h-4 w-4 shrink-0 place-items-center rounded-full bg-gray-500 text-[10px] font-bold text-white">Б</span>
+        <dd><span className="text-gray-500">Куда: </span>{ad.destination.address || 'Место указано на карте'}
+          {!signedIn && <span className="block text-xs text-gray-500">Точные адреса видны после входа</span>}</dd>
+      </div>}
+      {!ad.destination && <div className="flex items-start gap-2">
         <MapPin aria-hidden="true" className="mt-0.5 h-4 w-4 shrink-0 text-gray-500" />
         <dd>
           {ad.address || ad.city || 'Место указано на карте'}
           {!signedIn && <span className="block text-xs text-gray-500">Точное место видно после входа</span>}
           {distance != null && <span className="text-gray-500"> · {formatDistance(distance)} от вас</span>}
         </dd>
-      </div>
+      </div>}
       <div className="flex items-center gap-2">
         <Clock aria-hidden="true" className="h-4 w-4 shrink-0 text-gray-500" />
         <dd><time dateTime={ad.date} title={formatDate(ad.date)}>{timeAgo(ad.date)}</time></dd>

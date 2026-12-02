@@ -228,6 +228,20 @@ def test_same_form_is_saved_once(author):
     assert len(author.get('/api/profile/applications').json['items']) == 1
 
 
+def test_delivery_needs_points_a_and_b(author, moderator, client):
+    missing = create_request(author, category='delivery', description='Отвезти посылку на вокзал')
+    assert missing.status_code == 400 and 'точка Б' in missing.json['error']
+    ref = new_open_request(author, moderator, category='delivery', description='Отвезти посылку на вокзал',
+                           dest_latitude='43.2551', dest_longitude='76.9126', dest_address='Вокзал Алматы-2, Алматы')
+    own = author.get(f'/api/applications/{ref}').json
+    assert own['destination'] == dict(latitude=43.2551, longitude=76.9126, address='Вокзал Алматы-2, Алматы')
+    guest = client.get(f'/api/applications/{ref}').json
+    assert guest['destination'] == dict(latitude=43.26, longitude=76.91, address=None)
+    # Other categories ignore a second point.
+    food = new_open_request(author, moderator, dest_latitude='43.2551', dest_longitude='76.9126')
+    assert author.get(f'/api/applications/{food}').json['destination'] is None
+
+
 def test_false_call(author, moderator, client):
     ref = create_request(author, urgent=True).json['public_id']
     flagged = moderator.post(f'/api/admin/applications/{ref}/mark-false', json={}).json['application']
@@ -237,7 +251,8 @@ def test_false_call(author, moderator, client):
 
 def test_city_category_kind_and_order_filters(app, author, moderator, client):
     first = new_open_request(author, moderator)
-    second = new_open_request(author, moderator, category='delivery', description='Доставить коробку в Астану')
+    second = new_open_request(author, moderator, category='delivery', description='Доставить коробку в Астану',
+                              dest_latitude='43.25', dest_longitude='76.95')
     urgent = create_request(author, urgent=True, category='health', description='Срочно нужны лекарства').json['public_id']
     items = client.get('/api/applications').json['items']
     assert [i['public_id'] for i in items] == [urgent, second, first]   # newest first

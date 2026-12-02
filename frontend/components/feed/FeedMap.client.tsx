@@ -7,9 +7,9 @@ import { CATEGORY_META, KIND_META, URGENT_COLOR } from '@/lib/categories';
 import { mapTiles } from '@/lib/mapTiles';
 import L from 'leaflet';
 import { LocateFixed, Minus, Plus } from 'lucide-react';
-import { useEffect, useMemo, useRef, useState, type ReactNode } from 'react';
+import { Fragment, useEffect, useMemo, useRef, useState, type ReactNode } from 'react';
 import { renderToStaticMarkup } from 'react-dom/server';
-import { Marker, TileLayer, useMap, useMapEvents } from 'react-leaflet';
+import { Marker, Polyline, TileLayer, useMap, useMapEvents } from 'react-leaflet';
 
 export interface MapState { center: [number, number]; zoom: number }
 
@@ -37,6 +37,26 @@ function clusterIcon(items: Application[]) {
     html: `<div class="ad-cluster" style="width:${size}px;height:${size}px;background:${color}">${items.length}</div>`,
     iconSize: [size, size], iconAnchor: [size / 2, size / 2],
   });
+}
+
+const destinationIcon = L.divIcon({
+  className: 'ad-marker',
+  html: '<div style="display:grid;place-items:center;width:24px;height:24px;border-radius:9999px;background:#0e7490;color:#fff;font:700 12px/1 sans-serif;border:2px solid #fff;box-shadow:0 1px 4px rgba(0,0,0,.35)">Б</div>',
+  iconSize: [24, 24], iconAnchor: [12, 12],
+});
+
+/** Delivery ads: a dashed line from the pickup pin (A) to where to deliver (B). */
+function Routes({ items, onOpen }: { items: Application[]; onOpen: (ad: Application) => void }) {
+  return <>{items.filter(ad => ad.destination).map(ad => {
+    const to: [number, number] = [ad.destination!.latitude, ad.destination!.longitude];
+    return <Fragment key={`route-${ad.id}`}>
+      <Polyline positions={[[ad.latitude, ad.longitude], to]}
+        pathOptions={{ color: '#0e7490', weight: 3, opacity: 0.7, dashArray: '6 8' }}
+        eventHandlers={{ click: () => onOpen(ad) }} />
+      <Marker position={to} icon={destinationIcon} title={`Доставка, точка Б: ${ad.destination!.address || 'куда доставить'}`}
+        keyboard eventHandlers={{ click: () => onOpen(ad) }} />
+    </Fragment>;
+  })}</>;
 }
 
 /** Groups pins that would overlap at the current zoom; a click on a group zooms into it. */
@@ -171,6 +191,7 @@ export default function FeedMap({ items, view, onOpen, onView, me, locate, onTil
     <ViewKeeper onChange={onView} />
     <Locator point={locate.point} request={locate.request} />
     {centerReader && <CenterReader reader={centerReader} />}
+    {!picking && <Routes items={items} onOpen={onOpen} />}
     {!picking && <Pins items={items} onOpen={onOpen} />}
     {me && <CurrentLocationMarker point={me} />}
     <Controls onLocate={locate.run}>{overlay}</Controls>

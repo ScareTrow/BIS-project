@@ -60,7 +60,7 @@ def test_previous_release_database_is_converted(app):
         assert q('SELECT id, helpers_needed FROM application WHERE id IN (1, 3) ORDER BY id') == [(1, 2), (3, 1)]
         tables = {row[0] for row in q("SELECT tablename FROM pg_tables WHERE schemaname = 'public'")}
         assert not tables & {'news', 'capabilities', 'contributions', 'triage_rules', 'resource_confirmations'}
-        assert q('SELECT version_num FROM alembic_version') == [('20261202_unified_ads',)]
+        assert q('SELECT version_num FROM alembic_version') == [('20261203_delivery_route',)]
     # The converted data works through the new API.
     client = app.test_client()
     assert client.get('/api/applications').json['total'] == 3

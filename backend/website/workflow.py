@@ -195,7 +195,7 @@ def parse_helpers(value, minimum=1):
 
 def create_request(user_id, *, category, description, latitude, longitude, photos, kind=Kind.NEED,
                    address=None, city=None, helpers_needed=1, urgent=False, client_token=None,
-                   contact_consent=False, via='web'):
+                   contact_consent=False, via='web', destination=None):
     """Create an ad. Urgent requests go public at once and wait for review; everything else is premoderated."""
     user = active_user(user_id)
     kind = parse_kind(kind)
@@ -210,6 +210,14 @@ def create_request(user_id, *, category, description, latitude, longitude, photo
     description = clean_text(description, 'Описание', DESCRIPTION_MIN, DESCRIPTION_MAX)
     category = parse_category(category)
     validate_photos(photos)
+    # Delivery from the site needs both points: where from (A) and where to (B).
+    dest_latitude = dest_longitude = dest_address = None
+    if category == ApplicationCategory.DELIVERY and destination is not None:
+        try:
+            dest_latitude, dest_longitude = coordinates(destination.get('latitude'), destination.get('longitude'))
+        except ValueError:
+            raise BadRequest('Укажите на карте, куда доставить (точка Б)') from None
+        dest_address = (destination.get('address') or '').strip()[:1000] or None
     if kind == Kind.OFFER:
         helpers_needed, urgent = 1, False
     else:
@@ -224,6 +232,7 @@ def create_request(user_id, *, category, description, latitude, longitude, photo
     application = Application(
         user_id=user.id, kind=kind, category=category, description=description,
         latitude=latitude, longitude=longitude, address=(address or '').strip()[:1000] or None,
+        dest_latitude=dest_latitude, dest_longitude=dest_longitude, dest_address=dest_address,
         city=city or user.city, contact_consent=bool(contact_consent), created_via=via,
         is_sos=False, status=S.OPEN if urgent else S.PENDING, helpers_needed=helpers_needed,
         priority=Priority.HIGH if urgent else Priority.NORMAL, client_token=token,

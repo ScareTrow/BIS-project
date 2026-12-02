@@ -120,6 +120,10 @@ class Application(db.Model):
     latitude = db.Column(db.Float, nullable=False)
     longitude = db.Column(db.Float, nullable=False)
     address = db.Column(db.Text)
+    # Delivery only: the point above is where to pick up (A), this one is where to deliver (B).
+    dest_latitude = db.Column(db.Float)
+    dest_longitude = db.Column(db.Float)
+    dest_address = db.Column(db.Text)
     city = db.Column(db.String(200))
     contact_consent = db.Column(db.Boolean, default=False, nullable=False)
 

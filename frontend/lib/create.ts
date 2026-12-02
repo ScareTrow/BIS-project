@@ -10,16 +10,18 @@ interface CreateState {
   picking: boolean;
   /** The point confirmed on the main map, handed back to the form. */
   picked: LocationPoint | null;
+  /** What the point being picked is for, shown over the map. */
+  pickHint: string;
   start: (preset?: AdKind | null) => void;
   close: () => void;
-  pick: () => void;
+  pick: (hint?: string) => void;
   finishPick: (point: LocationPoint | null) => void;
 }
 
 export const useCreate = create<CreateState>(set => ({
-  open: false, preset: null, picking: false, picked: null,
+  open: false, preset: null, picking: false, picked: null, pickHint: '',
   start: (preset = null) => set({ open: true, preset, picking: false, picked: null }),
   close: () => set({ open: false, picking: false }),
-  pick: () => set({ picking: true, picked: null }),
+  pick: (hint = '') => set({ picking: true, picked: null, pickHint: hint }),
   finishPick: point => set({ picking: false, picked: point }),
 }));

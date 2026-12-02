@@ -105,11 +105,20 @@ def serialize(application, user=None, *, detail=False):
     if user is None:
         # Guests see an approximate point (about 1 km) and only the city.
         latitude, longitude = round(latitude, 2), round(longitude, 2)
+    destination = None
+    if application.dest_latitude is not None and application.dest_longitude is not None:
+        dest_latitude, dest_longitude = application.dest_latitude, application.dest_longitude
+        if user is None:
+            dest_latitude, dest_longitude = round(dest_latitude, 2), round(dest_longitude, 2)
+        destination = dict(
+            latitude=dest_latitude, longitude=dest_longitude,
+            address=(application.dest_address if insider else short_address(application.dest_address)) if user else None)
     data = dict(
         id=application.id, public_id=str(application.public_id), kind=application.kind,
         category=application.category.value, category_name=CATEGORY_NAMES[application.category.value],
         description=application.description, latitude=latitude, longitude=longitude,
         address=(application.address if insider else short_address(application.address)) if user else None,
+        destination=destination,
         city=application.city, status=application.status, urgent=workflow.is_urgent(application),
         priority=application.priority, is_sos=application.is_sos,
         helpers_needed=application.helpers_needed, accepted_count=accepted_count,
@@ -217,11 +226,20 @@ def create_application():
         return jsonify(success=True, id=application.id, public_id=str(application.public_id),
                        status=application.status, kind=application.kind, repeated=True), 200
     city, full_address = lookup_place(latitude, longitude)
+    destination = None
+    if data.get('category') == 'delivery':
+        # Delivery: the main point is where from (A); where to (B) is required too.
+        if not data.get('dest_latitude') or not data.get('dest_longitude'):
+            raise BadRequest('Укажите на карте, куда доставить (точка Б)')
+        dest_latitude, dest_longitude = workflow.parse_point(data.get('dest_latitude'), data.get('dest_longitude'))
+        destination = dict(latitude=dest_latitude, longitude=dest_longitude,
+                           address=data.get('dest_address') or lookup_place(dest_latitude, dest_longitude)[1])
     application = workflow.create_request(
         current_user.id, kind=data.get('kind'), category=data.get('category'), description=data.get('description'),
         latitude=latitude, longitude=longitude, photos=request.files.getlist('photos'),
         address=data.get('address') or full_address, city=city or canonical_city(data.get('city', '')) or None,
-        helpers_needed=data.get('helpers_needed'), urgent=truthy(data.get('urgent')), client_token=token)
+        helpers_needed=data.get('helpers_needed'), urgent=truthy(data.get('urgent')), client_token=token,
+        destination=destination)
     db.session.commit()
     return jsonify(success=True, id=application.id, public_id=str(application.public_id),
                    status=application.status, kind=application.kind), 201

@@ -8,6 +8,8 @@ export interface Draft {
   category: ApplicationCategory | null;
   description: string;
   location: LocationPoint | null;
+  /** Delivery only: where to deliver (B); `location` is where from (A). */
+  destination: LocationPoint | null;
   helpers: number;
   urgent: boolean;
   /** Sent with the form; the server saves one ad per token, so a repeated send cannot duplicate it. */
@@ -23,7 +25,7 @@ export function newToken() {
 }
 
 export function emptyDraft(kind: AdKind | null = null): Draft {
-  return { kind, step: kind ? 1 : 0, category: null, description: '', location: null, helpers: 1, urgent: false, token: newToken() };
+  return { kind, step: kind ? 1 : 0, category: null, description: '', location: null, destination: null, helpers: 1, urgent: false, token: newToken() };
 }
 
 export function loadDraft(): Draft | null {

@@ -35,7 +35,7 @@ export default function MapPane({ items, onOpen, cityPoint, city, onShowList }: 
   const { mapView, setMapView } = useFeed();
   const signedIn = Boolean(useStore(state => state.user?.is_authenticated));
   const nearby = useNearby();
-  const { picking, finishPick } = useCreate();
+  const { picking, finishPick, pickHint } = useCreate();
   const [attempt, setAttempt] = useState(0);
   const [failed, setFailed] = useState(false);
   const [request, setRequest] = useState(0);
@@ -88,14 +88,15 @@ export default function MapPane({ items, onOpen, cityPoint, city, onShowList }: 
         locate={{ request, run: locate, point: me }} />
     </MapBoundary>}
     {locateError && <p role="status" className="absolute bottom-6 left-3 right-20 z-[1000] w-fit rounded-lg bg-white px-3 py-2 text-sm text-gray-900 shadow-md">{locateError}</p>}
-    {picking && <PickOverlay centerReader={centerReader} onDone={finishPick} city={city} />}
+    {picking && <PickOverlay centerReader={centerReader} onDone={finishPick} city={city} hint={pickHint} />}
   </div>;
 }
 
-function PickOverlay({ centerReader, onDone, city }: {
+function PickOverlay({ centerReader, onDone, city, hint }: {
   centerReader: React.MutableRefObject<(() => [number, number]) | null>;
   onDone: (point: { latitude: number; longitude: number; address: string } | null) => void;
   city: string;
+  hint?: string;
 }) {
   const [busy, setBusy] = useState(false);
   const [query, setQuery] = useState('');
@@ -141,7 +142,7 @@ function PickOverlay({ centerReader, onDone, city }: {
       </ul>}
     </div>
     <div className="absolute inset-x-3 bottom-6 z-[1000] mr-16 flex flex-col gap-2 rounded-xl bg-white p-3 shadow-lg sm:mr-20 sm:flex-row sm:items-center">
-      <p className="flex-1 text-sm text-gray-700">Передвиньте карту, чтобы метка указывала на нужное место.</p>
+      <p className="flex-1 text-sm text-gray-700">{hint && <span className="block font-semibold text-gray-900">{hint}</span>}Передвиньте карту, чтобы метка указывала на нужное место.</p>
       <div className="flex gap-2">
         <button type="button" onClick={() => onDone(null)} className="flex-1 rounded-lg border px-4 py-2.5 text-sm font-semibold sm:flex-none">Назад</button>
         <button type="button" onClick={confirm} disabled={busy} className="flex-1 rounded-lg bg-primary px-4 py-2.5 text-sm font-semibold text-white disabled:opacity-60 sm:flex-none">

@@ -32,6 +32,8 @@ export interface ResponseItem {
 export interface Application {
   id: number; public_id: string; kind: AdKind; category: ApplicationCategory; category_name: string;
   description: string; latitude: number; longitude: number; address?: string | null; city?: string | null;
+  /** Delivery only: where to deliver (B); latitude/longitude above are where from (A). */
+  destination?: { latitude: number; longitude: number; address?: string | null } | null;
   status: RequestStatus; priority: Priority; urgent: boolean; is_sos?: boolean; hidden: boolean;
   helpers_needed: number; accepted_count: number;
   date: string; photos: string[]; creator: Person; is_own: boolean;

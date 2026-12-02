@@ -25,7 +25,7 @@ export default function CreateWizard() {
 }
 
 function Wizard({ preset, hidden, picked, onClose, onPick }: {
-  preset: AdKind | null; hidden: boolean; picked: Draft['location']; onClose: () => void; onPick: () => void;
+  preset: AdKind | null; hidden: boolean; picked: Draft['location']; onClose: () => void; onPick: (hint?: string) => void;
 }) {
   const router = useRouter();
   const pathname = usePathname();
@@ -43,19 +43,26 @@ function Wizard({ preset, hidden, picked, onClose, onPick }: {
   const [busy, setBusy] = useState(false);
   const sending = useRef(false);
   const viewBefore = useRef(useFeed.getState().view);
+  // Which point the map is picking: the main one (A) or, for delivery, where to deliver (B).
+  const pickTarget = useRef<'location' | 'destination'>('location');
 
   useEffect(() => { void loadPhotos().then(files => { setPhotos(files); setPhotosLoaded(true); }); }, []);
   useEffect(() => { saveDraft(draft); }, [draft]);
   useEffect(() => { if (photosLoaded) void savePhotos(photos); }, [photos, photosLoaded]);
   // The point confirmed on the main map comes back here.
   useEffect(() => {
-    if (picked) { setDraft(current => ({ ...current, location: picked })); setErrors(current => ({ ...current, location: '' })); }
+    if (picked) {
+      const target = pickTarget.current;
+      setDraft(current => ({ ...current, [target]: picked }));
+      setErrors(current => ({ ...current, [target]: '' }));
+    }
     if (!hidden) setView(viewBefore.current);
   // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [picked, hidden]);
 
   const need = draft.kind === 'need';
   const total = need ? 3 : 2;
+  const delivery = draft.category === 'delivery';
   const update = (patch: Partial<Draft>) => setDraft(current => ({ ...current, ...patch }));
 
   function validate(step: number) {
@@ -67,7 +74,8 @@ function Wizard({ preset, hidden, picked, onClose, onPick }: {
       const photoError = validateRequestPhotos(photos);
       if (photoError) found.photos = photoError;
     }
-    if (step === 2 && !draft.location) found.location = 'Укажите место на карте';
+    if (step === 2 && !draft.location) found.location = delivery ? 'Укажите, откуда забрать (точка А)' : 'Укажите место на карте';
+    if (step === 2 && delivery && !draft.destination) found.destination = 'Укажите, куда доставить (точка Б)';
     setErrors(found);
     return !Object.keys(found).length;
   }
@@ -78,10 +86,11 @@ function Wizard({ preset, hidden, picked, onClose, onPick }: {
     update({ step: draft.step + 1 });
   }
 
-  function startPick() {
+  function startPick(target: 'location' | 'destination' = 'location') {
+    pickTarget.current = target;
     viewBefore.current = useFeed.getState().view;
     if (pathname !== '/') router.push('/');
-    onPick();
+    onPick(!delivery ? '' : target === 'location' ? 'Точка А: откуда забрать' : 'Точка Б: куда доставить');
   }
 
   async function submit() {
@@ -96,6 +105,11 @@ function Wizard({ preset, hidden, picked, onClose, onPick }: {
     data.append('latitude', String(draft.location!.latitude));
     data.append('longitude', String(draft.location!.longitude));
     if (draft.location!.address) data.append('address', draft.location!.address);
+    if (delivery && draft.destination) {
+      data.append('dest_latitude', String(draft.destination.latitude));
+      data.append('dest_longitude', String(draft.destination.longitude));
+      if (draft.destination.address) data.append('dest_address', draft.destination.address);
+    }
     data.append('client_token', draft.token);
     if (need) { data.append('helpers_needed', String(draft.helpers)); data.append('urgent', String(draft.urgent)); }
     photos.forEach(photo => data.append('photos', photo));
@@ -121,7 +135,7 @@ function Wizard({ preset, hidden, picked, onClose, onPick }: {
 
   const title = !draft.kind ? 'Создать объявление'
     : draft.step === 1 ? (need ? 'Какая помощь вам нужна?' : 'Чем вы можете помочь?')
-    : draft.step === 2 ? (need ? 'Где нужна помощь?' : 'Где можно получить помощь?')
+    : draft.step === 2 ? (delivery ? 'Откуда и куда доставить?' : need ? 'Где нужна помощь?' : 'Где можно получить помощь?')
     : 'Уточните детали';
   const last = draft.kind && draft.step === total;
 
@@ -148,7 +162,7 @@ function Wizard({ preset, hidden, picked, onClose, onPick }: {
     </div>}>
     {!draft.kind && <KindStep onChoose={kind => update({ kind, step: 1, ...(kind === 'offer' ? { urgent: false, helpers: 1 } : {}) })} />}
     {draft.kind && draft.step === 1 && <DetailsStep draft={draft} update={update} photos={photos} setPhotos={setPhotos} errors={errors} />}
-    {draft.kind && draft.step === 2 && <LocationStep draft={draft} onPick={startPick} error={errors.location} />}
+    {draft.kind && draft.step === 2 && <LocationStep draft={draft} onPick={startPick} errors={errors} />}
     {need && draft.step === 3 && <ExtrasStep draft={draft} update={update} />}
     {(draft.description || draft.category) && <button type="button" className="mt-6 text-xs text-gray-500 underline"
       onClick={() => { clearDraft(); setPhotos([]); setErrors({}); setDraft(emptyDraft()); }}>Очистить черновик и начать заново</button>}
@@ -230,21 +244,43 @@ function DetailsStep({ draft, update, photos, setPhotos, errors }: {
   </div>;
 }
 
-function LocationStep({ draft, onPick, error }: { draft: Draft; onPick: () => void; error?: string }) {
+function LocationStep({ draft, onPick, errors }: {
+  draft: Draft; onPick: (target?: 'location' | 'destination') => void; errors: Record<string, string>;
+}) {
+  const delivery = draft.category === 'delivery';
   return <div className="space-y-4">
-    {draft.location
+    {delivery
+      ? <>
+          <PointField label="Точка А — откуда забрать" letter="А" point={draft.location} empty="Указать, откуда забрать"
+            onPick={() => onPick('location')} error={errors.location} />
+          <PointField label="Точка Б — куда доставить" letter="Б" point={draft.destination} empty="Указать, куда доставить"
+            onPick={() => onPick('destination')} error={errors.destination} />
+        </>
+      : <PointField point={draft.location} empty="Указать место на карте" onPick={() => onPick('location')} error={errors.location} />}
+    <p className="text-sm text-gray-600">Гости увидят только примерное место. Точный адрес видят вошедшие пользователи; номер квартиры сообщите лично.</p>
+  </div>;
+}
+
+function PointField({ label, letter, point, empty, onPick, error }: {
+  label?: string; letter?: string; point: Draft['location']; empty: string; onPick: () => void; error?: string;
+}) {
+  const marker = letter
+    ? <span aria-hidden="true" className="grid h-6 w-6 shrink-0 place-items-center rounded-full bg-primary text-xs font-bold text-white">{letter}</span>
+    : <MapPin aria-hidden="true" className="mt-0.5 h-5 w-5 shrink-0 text-primary" />;
+  return <div className="space-y-1.5">
+    {label && <p className="text-sm font-semibold text-gray-900">{label}</p>}
+    {point
       ? <div className="flex items-start gap-3 rounded-xl border border-gray-200 p-4">
-          <MapPin aria-hidden="true" className="mt-0.5 h-5 w-5 shrink-0 text-primary" />
+          {marker}
           <div className="min-w-0 flex-1">
-            <p className="break-words text-sm font-medium text-gray-900">{draft.location.address || 'Точка на карте выбрана'}</p>
+            <p className="break-words text-sm font-medium text-gray-900">{point.address || 'Точка на карте выбрана'}</p>
             <button type="button" onClick={onPick} className="mt-1 text-sm font-semibold text-primary">Изменить</button>
           </div>
         </div>
-      : <button type="button" onClick={onPick} className="flex w-full items-center justify-center gap-2 rounded-xl border-2 border-dashed border-gray-300 px-4 py-8 font-semibold text-gray-700 hover:border-primary hover:text-primary">
-          <MapPin aria-hidden="true" className="h-5 w-5" />Указать место на карте
+      : <button type="button" onClick={onPick} className={`flex w-full items-center justify-center gap-2 rounded-xl border-2 border-dashed border-gray-300 px-4 font-semibold text-gray-700 hover:border-primary hover:text-primary ${letter ? 'py-5' : 'py-8'}`}>
+          {marker}{empty}
         </button>}
     {error && <p role="alert" className="text-sm text-danger-dark">{error}</p>}
-    <p className="text-sm text-gray-600">Гости увидят только примерное место. Точный адрес видят вошедшие пользователи; номер квартиры сообщите лично.</p>
   </div>;
 }
 
