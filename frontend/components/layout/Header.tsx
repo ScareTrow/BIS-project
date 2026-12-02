@@ -10,7 +10,8 @@ import { useStore } from '@/lib/store';
 import { Bell, Info, LogOut, Plus, Shield, UserCircle } from 'lucide-react';
 import Link from 'next/link';
 import { usePathname, useRouter } from 'next/navigation';
-import { useEffect, useRef, useState } from 'react';
+import { useCallback, useEffect, useRef, useState } from 'react';
+import AboutPanel from './AboutPanel';
 import CitySelect from './CitySelect';
 import NotificationsDropdown from './NotificationsDropdown';
 
@@ -23,11 +24,13 @@ export default function Header() {
   const startCreate = useCreate(state => state.start);
   const setView = useFeed(state => state.setView);
   const [open, setOpen] = useState<'notifications' | 'menu' | null>(null);
+  const [about, setAbout] = useState(false);
+  const closeAbout = useCallback(() => setAbout(false), []);
   const [logoutFailed, setLogoutFailed] = useState(false);
   const panel = useRef<HTMLDivElement>(null);
   const signedIn = Boolean(user?.is_authenticated);
 
-  useEffect(() => { setOpen(null); }, [pathname]);
+  useEffect(() => { setOpen(null); setAbout(false); }, [pathname]);
   useEffect(() => {
     if (!open) return;
     const outside = (event: MouseEvent) => { if (!panel.current?.contains(event.target as Node)) setOpen(null); };
@@ -49,7 +52,8 @@ export default function Header() {
   }
 
   const icon = 'grid h-10 w-10 place-items-center rounded-full text-gray-700 hover:bg-gray-100';
-  return <header className="sticky top-0 z-[900] border-b border-gray-200 bg-white/95 backdrop-blur">
+  return <>
+  <header className="sticky top-0 z-[900] border-b border-gray-200 bg-white/95 backdrop-blur">
     <nav className="container mx-auto flex h-14 items-center gap-2 px-4 sm:gap-3 md:h-16" aria-label="Основная навигация">
       <Link href="/" aria-label="ASAR — главная" className="shrink-0" onClick={() => { if (pathname === '/') setView(useFeed.getState().view); }}>
         <span className="block h-9 w-[5.5rem] overflow-hidden md:h-10 md:w-24">
@@ -65,9 +69,11 @@ export default function Header() {
         {user?.isAdmin && <Link href="/admin" aria-label="Модерация" title="Модерация" className={`${icon} ${pathname?.startsWith('/admin') ? 'bg-blue-50 text-blue-700' : ''}`}>
           <Shield aria-hidden="true" className="h-5 w-5" />
         </Link>}
-        <Link href="/about" aria-label="О проекте" title="О проекте" className={`${icon} ${pathname === '/about' ? 'bg-blue-50 text-blue-700' : ''}`}>
+        <button type="button" aria-label="О проекте" title="О проекте" aria-expanded={about} aria-haspopup="dialog"
+          onClick={() => { setOpen(null); setAbout(value => !value); }}
+          className={`${icon} transition-colors ${about || pathname === '/about' ? 'bg-blue-50 text-blue-700' : ''}`}>
           <Info aria-hidden="true" className="h-5 w-5" />
-        </Link>
+        </button>
         {signedIn && <div className="relative hidden md:block">
           <button type="button" aria-label="Уведомления" title="Уведомления" aria-expanded={open === 'notifications'}
             onClick={() => setOpen(open === 'notifications' ? null : 'notifications')} className={`${icon} relative`}>
@@ -98,7 +104,9 @@ export default function Header() {
         </div> : <Link href={loginHref(pathname || '/')} className="ml-1 hidden rounded-full border border-gray-300 px-4 py-2 text-sm font-semibold text-gray-900 hover:bg-gray-50 md:inline-flex">Войти</Link>}
       </div>
     </nav>
-  </header>;
+  </header>
+  <AboutPanel open={about} onClose={closeAbout} />
+  </>;
 }
 
 /** The avatar picture without the enlarge-on-click behaviour of the profile avatar. */

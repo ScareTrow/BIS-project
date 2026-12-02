@@ -17,9 +17,26 @@ afterEach(() => useStore.getState().setUser(null));
 test('guests see the logo, about and login, without notifications', () => {
   render(<Header />);
   expect(screen.getByRole('link', { name: 'ASAR — главная' })).toHaveAttribute('href', '/');
-  expect(screen.getByRole('link', { name: 'О проекте' })).toHaveAttribute('href', '/about');
+  expect(screen.getByRole('button', { name: 'О проекте' })).toBeInTheDocument();
   expect(screen.getByRole('link', { name: 'Войти' })).toBeInTheDocument();
   expect(screen.queryByRole('button', { name: 'Уведомления' })).not.toBeInTheDocument();
+});
+
+test('the about icon opens and closes the about panel', async () => {
+  render(<Header />);
+  const icon = screen.getByRole('button', { name: 'О проекте' });
+  fireEvent.click(icon);
+  expect(await screen.findByRole('dialog', { name: 'О проекте ASAR' })).toBeInTheDocument();
+  expect(icon).toHaveAttribute('aria-expanded', 'true');
+  fireEvent.click(icon);
+  await waitFor(() => expect(screen.queryByRole('dialog')).not.toBeInTheDocument());
+  fireEvent.click(icon);
+  await screen.findByRole('dialog');
+  fireEvent.keyDown(document, { key: 'Escape' });
+  await waitFor(() => expect(screen.queryByRole('dialog')).not.toBeInTheDocument());
+  fireEvent.click(icon);
+  fireEvent.click(await screen.findByRole('button', { name: 'Закрыть' }));
+  await waitFor(() => expect(screen.queryByRole('dialog')).not.toBeInTheDocument());
 });
 
 test.each([[false, false], [true, true]])('moderation link only for moderators (isAdmin=%s)', (isAdmin, shown) => {
