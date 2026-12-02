@@ -141,11 +141,11 @@ function PickOverlay({ centerReader, onDone, city, hint }: {
           onClick={() => { window.dispatchEvent(new CustomEvent('asar:map-jump', { detail: [point.latitude, point.longitude] })); setResults([]); }}>{point.address}</button></li>)}
       </ul>}
     </div>
-    <div className="absolute inset-x-3 bottom-6 z-[1000] mr-16 flex flex-col gap-2 rounded-xl bg-white p-3 shadow-lg sm:mr-20 sm:flex-row sm:items-center">
-      <p className="flex-1 text-sm text-gray-700">{hint && <span className="block font-semibold text-gray-900">{hint}</span>}Передвиньте карту, чтобы метка указывала на нужное место.</p>
+    {hint && <span className="pointer-events-none absolute left-1/2 top-[4.5rem] z-[1000] -translate-x-1/2 rounded-full bg-white/90 px-3 py-1 text-xs font-semibold text-gray-900 shadow">{hint}</span>}
+    <div className="absolute inset-x-3 bottom-3 z-[1000] mr-16 sm:mr-20">
       <div className="flex gap-2">
-        <button type="button" onClick={() => onDone(null)} className="flex-1 rounded-lg border px-4 py-2.5 text-sm font-semibold sm:flex-none">Назад</button>
-        <button type="button" onClick={confirm} disabled={busy} className="flex-1 rounded-lg bg-primary px-4 py-2.5 text-sm font-semibold text-white disabled:opacity-60 sm:flex-none">
+        <button type="button" onClick={() => onDone(null)} className="rounded-lg border bg-white px-4 py-2 text-sm font-semibold shadow">Назад</button>
+        <button type="button" onClick={confirm} disabled={busy} className="flex-1 rounded-lg bg-primary px-4 py-2 text-sm font-semibold text-white shadow disabled:opacity-60">
           {busy ? 'Сохраняем…' : 'Подтвердить точку'}
         </button>
       </div>

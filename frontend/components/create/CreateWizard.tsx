@@ -322,13 +322,12 @@ function PickStep({ draft, target, delivery, onCancel, onDone }: {
       {results.map((point, index) => <li key={index}><button type="button" className="w-full p-3 text-left text-sm hover:bg-gray-50"
         onClick={() => { setJump([point.latitude, point.longitude]); setResults([]); }}>{point.address}</button></li>)}
     </ul>}
-    <div className="h-[calc(100dvh-20rem)] min-h-[260px] md:h-[24rem]">
+    <div className="h-[calc(100dvh-15rem)] min-h-[280px] md:h-[26rem]">
       <PointPickerMap center={center} letter={delivery ? (target === 'location' ? 'А' : 'Б') : undefined} others={others} reader={reader} jump={jump} />
     </div>
-    <p className="text-sm text-gray-600">Передвиньте карту, чтобы метка указывала на нужное место, и нажмите «Подтвердить точку».</p>
     <div className="flex gap-2">
-      <button type="button" onClick={onCancel} className="rounded-xl border border-gray-300 px-5 py-3 font-semibold text-gray-800 hover:bg-gray-50">Назад</button>
-      <button type="button" onClick={confirm} disabled={busy} className="flex-1 rounded-xl bg-primary px-5 py-3 font-semibold text-white hover:bg-primary-dark disabled:opacity-60">
+      <button type="button" onClick={onCancel} className="rounded-xl border border-gray-300 px-4 py-2.5 text-sm font-semibold text-gray-800 hover:bg-gray-50">Назад</button>
+      <button type="button" onClick={confirm} disabled={busy} className="flex-1 rounded-xl bg-primary px-4 py-2.5 text-sm font-semibold text-white hover:bg-primary-dark disabled:opacity-60">
         {busy ? 'Сохраняем…' : 'Подтвердить точку'}
       </button>
     </div>
