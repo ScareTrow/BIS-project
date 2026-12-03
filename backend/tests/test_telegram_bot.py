@@ -235,3 +235,27 @@ async def test_offer_reservation_managed_in_telegram(app, test_user, helper_user
         await rating.handle_request_action(callback(100, f'cancel:{app_id}'), state)
         db.session.expire_all()
         assert db.session.get(Application, app_id).status == 'cancelled'
+
+
+@pytest.mark.asyncio
+async def test_bot_asks_for_phone_before_creating(app):
+    from backend.telegram_bot.handlers import create
+    from backend.telegram_bot.states import ApplicationStates
+    from backend.tests.conftest import make_user
+    user = make_user(app, 'nophone@example.com', 'Безтелефона', telegram_id='300')
+    state = FakeState()
+    message = chat_message(300, '📝 Создать объявление')
+    message.answer = AsyncMock(return_value=SimpleNamespace(message_id=7))
+    with app.app_context():
+        await create.cmd_urgent(message, state)
+    assert state.state == ApplicationStates.waiting_phone.state
+    assert message.answer.call_args.kwargs['reply_markup'].keyboard[0][0].request_contact
+    shared = chat_message(300)
+    shared.contact = SimpleNamespace(user_id=300, phone_number='77011234567')
+    shared.answer = AsyncMock(return_value=SimpleNamespace(message_id=8))
+    with app.app_context():
+        await create.process_phone(shared, state)
+        assert db.session.get(User, user.id).phone == '+77011234567'
+    # Back to where the user started: the urgent request asks for the category.
+    assert state.state == ApplicationStates.waiting_category.state
+    assert (state.data['kind'], state.data['urgent']) == ('need', True)

@@ -66,6 +66,7 @@ def create_dispatcher(storage=None):
     dp.message.register(rating.handle_rating_comment, rating.RatingStates.waiting_comment)
 
     dp.message.register(create.prompt_category, ApplicationStates.waiting_category)
+    dp.message.register(create.process_phone, ApplicationStates.waiting_phone, F.contact | F.text)
     dp.callback_query.register(create.select_category, F.data.startswith('cat:'))
 
     dp.message.register(

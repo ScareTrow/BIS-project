@@ -242,11 +242,17 @@ def parse_helpers(value, minimum=1):
     return number
 
 
+PHONE_REQUIRED = 'Укажите номер телефона в профиле, чтобы с вами могли связаться'
+
+
 def create_request(user_id, *, category, description, latitude, longitude, photos, kind=Kind.NEED,
                    address=None, city=None, helpers_needed=1, urgent=False, client_token=None,
                    contact_consent=False, via='web', destination=None):
     """Create an ad. Urgent requests go public at once and wait for review; everything else is premoderated."""
     user = active_user(user_id)
+    if not (user.phone or '').strip():
+        # Whoever is accepted must be able to call the author.
+        raise BadRequest(PHONE_REQUIRED)
     kind = parse_kind(kind)
     token = (client_token or '').strip()[:64] or None
     if token:

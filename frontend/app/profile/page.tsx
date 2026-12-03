@@ -11,6 +11,7 @@ import { PageContainer } from '@/components/ui/PageContainer';
 import { Select } from '@/components/ui/Select';
 import { apiClient, errorText, type Application, type PublicProfile } from '@/lib/api';
 import { CITIES } from '@/lib/categories';
+import { safeNext } from '@/lib/nextPath';
 import { formatPhone } from '@/lib/phone';
 import { useFeed } from '@/lib/feed';
 import { useStore } from '@/lib/store';
@@ -28,6 +29,9 @@ function Profile() {
   const router = useRouter();
   const params = useSearchParams();
   const welcome = params.get('welcome') === '1';
+  // Sent here from the create form without a phone: back to the form once it is saved.
+  const next = safeNext(params.get('next'));
+  const needPhone = params.get('reason') === 'phone';
   const { user, authLoading } = useStore();
   // By default the profile opens as other people see it; editing is a separate mode.
   const [editing, setEditing] = useState(welcome || params.get('edit') === '1');
@@ -58,7 +62,8 @@ function Profile() {
 
   return <PageContainer width="content">
     {editing
-      ? <ProfileForm onClose={() => setEditing(false)} />
+      ? <ProfileForm onClose={() => setEditing(false)} next={next} needPhone={needPhone}
+          onSaved={() => { if (next) router.push(next); else setEditing(false); }} />
       : profile
         ? <ProfileCard profile={profile} action={<Button variant="secondary" size="sm" className="w-full sm:w-auto" onClick={() => setEditing(true)}>Редактировать</Button>} />
         : <p className="card text-gray-600">Загрузка профиля…</p>}
@@ -95,7 +100,10 @@ function Profile() {
   </PageContainer>;
 }
 
-function ProfileForm({ onClose }: { onClose: () => void }) {
+function ProfileForm({ onClose, onSaved, next, needPhone }: {
+  onClose: () => void; onSaved: () => void; next: string | null; needPhone: boolean;
+}) {
+  const router = useRouter();
   const { user, setUser } = useStore();
   const [form, setForm] = useState({
     first_name: user?.first_name || '', last_name: user?.last_name || '',
@@ -115,6 +123,10 @@ function ProfileForm({ onClose }: { onClose: () => void }) {
 
   async function save(event: React.FormEvent) {
     event.preventDefault();
+    if (needPhone && form.phone.replace(/\D/g, '').length < 11) {
+      setMessage({ text: 'Укажите номер телефона полностью: +7 7XX XXX XX XX', error: true });
+      return;
+    }
     setBusy(true);
     setMessage(null);
     const data = new FormData();
@@ -124,17 +136,21 @@ function ProfileForm({ onClose }: { onClose: () => void }) {
       const { user: fresh } = await apiClient.updateProfile(data);
       setUser({ ...fresh, is_authenticated: true });
       setAvatar(null);
-      onClose();
+      onSaved();
     } catch (error) { setMessage({ text: errorText(error), error: true }); }
     finally { setBusy(false); }
   }
 
   return <form className="card space-y-4" onSubmit={save}>
     <h1 className="text-xl font-bold">Редактирование профиля</h1>
+    {needPhone && <p role="status" className="rounded-md bg-blue-50 p-4 text-sm text-blue-900">
+      Чтобы создать объявление, укажите номер телефона: по нему с вами свяжется принятый помощник.
+      {next ? ' После сохранения вернём вас к форме, всё введённое сохранено.' : ''}
+    </p>}
     <div className="grid gap-4 sm:grid-cols-2">
       <Input id="first_name" label="Имя" value={form.first_name} maxLength={150} onChange={event => setForm({ ...form, first_name: event.target.value })} />
       <Input id="last_name" label="Фамилия (необязательно)" value={form.last_name} maxLength={150} onChange={event => setForm({ ...form, last_name: event.target.value })} />
-      <Input id="phone" label="Телефон" type="tel" placeholder="+7 7XX XXX XX XX" value={form.phone}
+      <Input id="phone" label="Телефон" type="tel" autoFocus={needPhone} required={needPhone} placeholder="+7 7XX XXX XX XX" value={form.phone}
         hint="Виден только участникам: принятым помощникам или тому, кто забронировал ваше предложение"
         onChange={event => setForm({ ...form, phone: formatPhone(event.target.value) })} />
       <Select label="Город" value={form.city || ''} onChange={city => setForm({ ...form, city })}
@@ -156,7 +172,9 @@ function ProfileForm({ onClose }: { onClose: () => void }) {
     {message && <p role={message.error ? 'alert' : 'status'} className={message.error ? 'text-danger-dark' : 'text-success'}>{message.text}</p>}
     <div className="flex flex-wrap gap-2">
       <Button type="submit" busy={busy}>Сохранить</Button>
-      <Button type="button" variant="secondary" disabled={busy} onClick={onClose}>Отмена</Button>
+      <Button type="button" variant="secondary" disabled={busy} onClick={() => next ? router.push(next) : onClose()}>
+        {next ? 'Вернуться к форме' : 'Отмена'}
+      </Button>
     </div>
   </form>;
 }

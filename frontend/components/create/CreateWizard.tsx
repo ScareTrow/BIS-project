@@ -14,7 +14,7 @@ import { shrinkPhoto } from '@/lib/shrinkPhoto';
 import { useStore } from '@/lib/store';
 import { getCityByName } from '@/lib/kazakhstanCities';
 import { useNearby } from '@/lib/nearby';
-import { AlertTriangle, Camera, Gift, HandHelping, MapPin, Minus, Plus, Search, X } from 'lucide-react';
+import { AlertTriangle, Camera, Phone, Gift, HandHelping, MapPin, Minus, Plus, Search, X } from 'lucide-react';
 import dynamic from 'next/dynamic';
 import { usePathname, useRouter } from 'next/navigation';
 import { useEffect, useRef, useState } from 'react';
@@ -35,10 +35,13 @@ export default function CreateWizard() {
   const user = useStore(state => state.user);
   if (!open || !user?.is_authenticated) return null;
   if (user.blocked) return <Modal title="Создание недоступно" onClose={close}><BlockedNotice /></Modal>;
-  return <Wizard preset={preset} onClose={close} />;
+  return <Wizard preset={preset} onClose={close} hasPhone={Boolean(user.phone?.trim())} />;
 }
 
-function Wizard({ preset, onClose }: { preset: AdKind | null; onClose: () => void }) {
+/** Where the profile sends the author back after the phone is saved: the form reopens with the saved draft. */
+export const PHONE_RETURN = '/profile?edit=1&reason=phone&next=' + encodeURIComponent('/?create=1');
+
+function Wizard({ preset, onClose, hasPhone }: { preset: AdKind | null; onClose: () => void; hasPhone: boolean }) {
   const router = useRouter();
   const pathname = usePathname();
   const toast = useToast();
@@ -91,9 +94,18 @@ function Wizard({ preset, onClose }: { preset: AdKind | null; onClose: () => voi
     setPicking(null);
   }
 
+  // Helpers accepted by the author need a number to call; the draft stays saved while the phone is added.
+  async function askPhone() {
+    saveDraft(draft);
+    await savePhotos(photos);
+    onClose();
+    router.push(PHONE_RETURN);
+  }
+
   async function submit() {
     if (sending.current) return;
     for (let step = 1; step <= total; step++) if (!validate(step)) { update({ step }); return; }
+    if (!hasPhone) { await askPhone(); return; }
     sending.current = true;
     setBusy(true);
     const data = new FormData();
@@ -136,6 +148,7 @@ function Wizard({ preset, onClose }: { preset: AdKind | null; onClose: () => voi
         ? { title: 'Заявка опубликована', message: 'Она уже в ленте и на карте, людям рядом отправлено оповещение.' }
         : { title: 'Отправлено на модерацию', message: 'Объявление появится в ленте после проверки. Мы пришлём уведомление.' });
     } catch (error) {
+      if (errorText(error).includes('номер телефона в профиле')) { await askPhone(); return; }
       const offline = typeof navigator !== 'undefined' && !navigator.onLine;
       setErrors({ submit: offline ? 'Нет подключения к интернету. Черновик сохранён — отправьте, когда связь появится.' : errorText(error) });
     } finally {
@@ -159,13 +172,14 @@ function Wizard({ preset, onClose }: { preset: AdKind | null; onClose: () => voi
 
   const footer = draft.kind ? <div className="space-y-2">
     {last && <p className="flex items-center gap-1.5 text-xs text-gray-600"><AlertTriangle aria-hidden="true" className="h-3.5 w-3.5 text-amber-600" />После отправки редактирование будет недоступно.</p>}
+    {last && !hasPhone && <p className="flex items-center gap-1.5 text-xs text-gray-600"><Phone aria-hidden="true" className="h-3.5 w-3.5 text-primary" />Перед отправкой укажите телефон в профиле, черновик сохранится.</p>}
     {errors.submit && <p role="alert" className="text-sm text-danger-dark">{errors.submit}</p>}
     <div className="flex gap-2">
       <button type="button" disabled={busy} onClick={() => draft.step > 1 ? update({ step: draft.step - 1 }) : update({ kind: null, step: 0 })}
         className="rounded-xl border border-gray-300 px-5 py-3 font-semibold text-gray-800 hover:bg-gray-50">Назад</button>
       <button type="button" disabled={busy} onClick={next}
         className={`flex-1 rounded-xl px-5 py-3 font-semibold text-white disabled:opacity-60 ${need ? 'bg-primary hover:bg-primary-dark' : 'bg-green-600 hover:bg-green-700'}`}>
-        {busy ? 'Отправляем…' : last ? 'Отправить' : 'Далее'}
+        {busy ? 'Отправляем…' : last ? (hasPhone ? 'Отправить' : 'Указать телефон') : 'Далее'}
       </button>
     </div>
   </div> : undefined;

@@ -8,4 +8,5 @@ class ApplicationStates(StatesGroup):
     waiting_location = State()
     waiting_urgency = State()
     waiting_volunteer_location = State()
+    waiting_phone = State()
 

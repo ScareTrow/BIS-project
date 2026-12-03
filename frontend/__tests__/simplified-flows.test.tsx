@@ -109,6 +109,20 @@ test('the wizard asks the type first and validates before the next step', async 
   expect(screen.getByText('Описание: от 10 до 1000 символов')).toBeInTheDocument();
 });
 
+test('without a phone the wizard sends the author to the profile and keeps the draft', async () => {
+  useStore.setState({ user });
+  localStorage.setItem('asar.draft', JSON.stringify({ kind: 'offer', step: 2, category: 'clothing', description: 'Отдам детские куртки',
+    location: { latitude: 43.2, longitude: 76.9, address: 'Абая 1' }, destination: null, helpers: 1, urgent: false, token: 't1' }));
+  const create = jest.spyOn(apiClient, 'createApplication');
+  useCreate.getState().start();
+  render(<CreateWizard />);
+  fireEvent.click(screen.getByRole('button', { name: 'Указать телефон' }));
+  const { __push } = jest.requireMock('next/navigation');
+  await waitFor(() => expect(__push).toHaveBeenCalledWith('/profile?edit=1&reason=phone&next=%2F%3Fcreate%3D1'));
+  expect(create).not.toHaveBeenCalled();
+  expect(JSON.parse(localStorage.getItem('asar.draft') || '{}').description).toBe('Отдам детские куртки');
+});
+
 test('sign-up asks only for name, email and password and returns to the chosen action', async () => {
   const signup = jest.spyOn(apiClient, 'signup').mockResolvedValue({ success: true, user: { ...user } });
   render(<SignUpPage />);

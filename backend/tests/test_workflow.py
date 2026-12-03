@@ -330,3 +330,12 @@ def test_other_category(author, client):
     assert created.status_code == 201
     assert client.get('/api/applications?category=other').json['items'][0]['category_name'] == 'Другое'
     assert 'other' in [c['code'] for c in client.get('/api/meta').json['categories']]
+
+
+def test_author_needs_a_phone_before_creating(app, moderator_user):
+    user = make_user(app, 'nophone@example.com', 'Безтелефона')
+    client = login(app, user)
+    response = create_request(client)
+    assert response.status_code == 400 and 'телефон' in response.json['error'].lower()
+    assert client.post('/api/profile', json={'phone': '8 700 111 22 33'}).json['user']['phone'] == '+77001112233'
+    assert create_request(client).status_code == 201
