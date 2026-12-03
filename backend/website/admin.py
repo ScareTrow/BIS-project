@@ -4,7 +4,7 @@ from functools import wraps
 
 from flask import Blueprint, jsonify, request
 from flask_login import current_user, login_required
-from sqlalchemy import case, or_
+from sqlalchemy import or_
 from werkzeug.exceptions import BadRequest, Conflict, Forbidden, NotFound
 
 from . import db, workflow
@@ -77,12 +77,8 @@ def applications():
     text = request.args.get('q', '').strip()
     if text:
         query = query.filter(Application.description.ilike(f'%{text[:100]}%'))
-    if status == 'queue':
-        # Urgent first, then ads waiting for publication; the oldest first inside each level.
-        urgent = case((Application.priority == Priority.HIGH, 0), else_=1)
-        query = query.order_by(urgent, Application.date.asc())
-    else:
-        query = query.order_by(Application.date.desc())
+    # Newest first everywhere, the moderation queue included.
+    query = query.order_by(Application.date.desc(), Application.id.desc())
     total = query.count()
     return jsonify(total=total, items=[serialize(a, current_user, detail=True) for a in query.limit(limit).offset(offset)])
 
